@@ -1,63 +1,98 @@
+// Regras publicadas no Firebase em 16/11/2026
+// Projeto: gen-lang-client-0303955922
+// Banco:   ai-studio-d8274490-2405-4936-9322-cfc7a0ad7bb2
+// Este arquivo é a cópia de referência — mudou aqui, publique no console (ou via firebase CLI).
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default deny
-    match /{document=**} {
-      allow read, write: if false;
-    }
 
-    // Common helpers
+    // ── Helpers ──────────────────────────────────────────
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'bpreschad@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isApproved() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/accessRequests/$(request.auth.uid))
+        && get(/databases/$(database)/documents/accessRequests/$(request.auth.uid)).data.status == 'approved';
     }
 
     function isValidId(id) {
       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // Units Collection
+    // ── CRM interno: só admin ────────────────────────────
+    match /leads/{leadId} {
+      allow read, write: if isAdmin();
+    }
+    match /companies/{companyId} {
+      allow read, write: if isAdmin();
+    }
+    match /interactions/{interactionId} {
+      allow read, write: if isAdmin();
+    }
+    match /tasks/{taskId} {
+      allow read, write: if isAdmin();
+    }
+
+    // ── Pedidos de acesso ────────────────────────────────
+    // Usuário só cria o PRÓPRIO pedido, sempre como pendente.
+    // Só o admin aprova, rejeita ou lista.
+    match /accessRequests/{uid} {
+      allow get:  if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && request.auth.uid == uid && (
+        isAdmin() || (
+          request.resource.data.uid      == uid &&
+          request.resource.data.email    == request.auth.token.email &&
+          request.resource.data.status   == 'pending' &&
+          request.resource.data.role     == 'company' &&
+          request.resource.data.plan     == 'trial' &&
+          request.resource.data.tenantId == null
+        )
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // ── Unidades: só aprovados, só as próprias ───────────
     match /units/{unitId} {
       function isValidUnit(data) {
         return data.name is string && data.name.size() <= 200 &&
                data.address is string && data.address.size() <= 500 &&
-               data.lat is number &&
-               data.lng is number &&
+               data.lat is number && data.lng is number &&
                data.currentScore is int && data.currentScore >= 0 && data.currentScore <= 100 &&
                data.risk in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
                data.ownerId == request.auth.uid;
       }
-
-      allow create: if isSignedIn() && isValidUnit(request.resource.data);
-      allow get: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow update: if isSignedIn() && 
-                    resource.data.ownerId == request.auth.uid &&
-                    isValidUnit(request.resource.data) &&
-                    request.resource.data.ownerId == resource.data.ownerId;
-      allow delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isApproved() && isValidUnit(request.resource.data);
+      allow get, list, delete: if isApproved() && resource.data.ownerId == request.auth.uid;
+      allow update: if isApproved()
+                    && resource.data.ownerId == request.auth.uid
+                    && isValidUnit(request.resource.data);
     }
 
-    // Surveys Collection
+    // ── Vistorias: imutáveis (nem editar, nem apagar) ────
     match /surveys/{surveyId} {
-      function isValidSurvey(data) {
-        return isValidId(data.unitId) &&
-               data.inspectorId == request.auth.uid &&
-               data.timestamp is string;
-      }
-
-      allow create: if isSignedIn() && isValidSurvey(request.resource.data);
-      allow read: if isSignedIn() && (
+      allow create: if isApproved()
+                    && isValidId(request.resource.data.unitId)
+                    && request.resource.data.inspectorId == request.auth.uid
+                    && request.resource.data.timestamp is string;
+      allow read: if isApproved() && (
         resource.data.inspectorId == request.auth.uid ||
         get(/databases/$(database)/documents/units/$(resource.data.unitId)).data.ownerId == request.auth.uid
       );
-      allow update: if false; // Vistorias são imutáveis por segurança operacional
-      allow delete: if isSignedIn() && (
-        get(/databases/$(database)/documents/units/$(resource.data.unitId)).data.ownerId == request.auth.uid
-      );
+      allow update, delete: if false;
+    }
+
+    // ── Tudo fora das coleções listadas: bloqueado ───────
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

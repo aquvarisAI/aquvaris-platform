@@ -5,6 +5,7 @@ import {
   InfoWindowF,
   useJsApiLoader,
 } from "@react-google-maps/api";
+import { GOOGLE_MAPS_API_KEY } from "../lib/maps";
 
 import { GlassCard } from "./ui/GlassCard";
 
@@ -71,8 +72,7 @@ export function EnvironmentalMap() {
   const [selected, setSelected] = useState<Unit | null>(null);
 
   const { isLoaded } = useJsApiLoader({
-    googleMapsApiKey:
-      import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
+    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
   });
 
   return (

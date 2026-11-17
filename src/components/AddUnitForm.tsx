@@ -4,16 +4,20 @@ import { motion, AnimatePresence } from 'motion/react';
 import { db, auth } from '../lib/firebase';
 import { collection, addDoc } from 'firebase/firestore';
 import { EnvironmentalRisk } from '../types';
+import { useJsApiLoader } from '@react-google-maps/api';
+import { GOOGLE_MAPS_API_KEY } from '../lib/maps';
 
 interface AddUnitFormProps {
   onClose: () => void;
   onSuccess: () => void;
 }
 
-const GOOGLE_MAPS_API_KEY = (import.meta as any).env?.VITE_GOOGLE_MAPS_KEY || 
-  (window as any).process?.env?.GOOGLE_MAPS_PLATFORM_KEY || '';
+// Geocodificação pelo Maps JavaScript API (google.maps.Geocoder).
+// A Geocoding API via URL (REST) não aceita chave restrita por site,
+// então passou a ser feita pelo SDK do navegador, que aceita.
 
 export function AddUnitForm({ onClose, onSuccess }: AddUnitFormProps) {
+  const { isLoaded: mapsLoaded } = useJsApiLoader({ googleMapsApiKey: GOOGLE_MAPS_API_KEY });
   const [loading, setLoading] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [geocodeStatus, setGeocodeStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -30,14 +34,15 @@ export function AddUnitForm({ onClose, onSuccess }: AddUnitFormProps) {
     setGeocodeStatus('idle');
 
     try {
-      const encoded = encodeURIComponent(formData.address);
-      const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encoded}&key=${GOOGLE_MAPS_API_KEY}&language=pt-BR`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const g = (window as any).google;
+      if (!mapsLoaded || !g?.maps?.Geocoder) throw new Error('Google Maps ainda não carregou');
+      const geocoder = new g.maps.Geocoder();
+      const { results } = await geocoder.geocode({ address: formData.address, language: 'pt-BR' });
 
-      if (data.status === 'OK' && data.results.length > 0) {
-        const { lat, lng } = data.results[0].geometry.location;
-        const formattedAddress = data.results[0].formatted_address;
+      if (results && results.length > 0) {
+        const lat = results[0].geometry.location.lat();
+        const lng = results[0].geometry.location.lng();
+        const formattedAddress = results[0].formatted_address;
         setFormData(prev => ({
           ...prev,
           address: formattedAddress,
