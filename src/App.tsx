@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Settings, Search, LogIn, LogOut } from 'lucide-react';
 import { UnitIntelligence, EnvironmentalRisk, AlertType, TechnicalSurvey } from './types';
-import { generateEnvironmentalDiagnostic } from './services/geminiService';
+import { generateEnvironmentalDiagnostic, calculatePredictiveScore } from './services/geminiService';
 import { auth, loginWithGoogle, logout, db, testFirestoreConnection } from './lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
@@ -184,11 +184,23 @@ export default function App() {
   }, [units, searchTerm]);
 
   const getDiagnostic = async () => {
-    if (!selectedUnit) return;
+    // Usa a unidade selecionada; no painel geral (sem seleção), usa a primeira.
+    const target = selectedUnit ?? units[0];
+    if (!target) return;
     setIsDiagnosticLoading(true);
-    const result = await generateEnvironmentalDiagnostic(selectedUnit, {} as any, {} as any);
-    setAiDiagnostic(result?.summary || null);
-    setIsDiagnosticLoading(false);
+    try {
+      // Vistoria mais recente da unidade, se houver (unitSurveys é da unidade selecionada)
+      const surveys = selectedUnit ? unitSurveys : [];
+      const latest = [...surveys].sort((a, b) => (b.timestamp ?? '').localeCompare(a.timestamp ?? ''))[0];
+      const score = latest ? calculatePredictiveScore(latest) : null;
+      const result = await generateEnvironmentalDiagnostic(target, latest ?? null, score);
+      setAiDiagnostic(result?.summary || null);
+    } catch (err) {
+      console.error('[Aquvaris] Diagnóstico falhou:', err);
+      setAiDiagnostic('Não foi possível gerar o diagnóstico agora. Tente novamente.');
+    } finally {
+      setIsDiagnosticLoading(false);
+    }
   };
 
   const startSurveyForUnit = (unit: UnitIntelligence) => {

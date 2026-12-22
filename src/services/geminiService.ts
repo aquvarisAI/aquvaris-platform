@@ -9,25 +9,36 @@
  * - Classificar nível de risco ambiental
  */
 
-import { GoogleGenAI, Part } from "@google/genai";
 import { EnvironmentalRisk, TechnicalSurvey, UnitIntelligence } from "../types";
+import { auth } from "../lib/firebase";
 
-// ─── Inicialização do cliente Gemini ─────────────────────────────────────────
-// Aceita GEMINI_API_KEY ou GEMINI_APY_KEY (fallback para compatibilidade)
-const apiKey =
-  import.meta.env.VITE_GEMINI_API_KEY ||
-  import.meta.env.VITE_GEMINI_APY_KEY ||
-  "";
+// ─── Chamadas ao Gemini ───────────────────────────────────────────────────────
+// A chave do Gemini NÃO fica mais no navegador. Todas as chamadas passam pela
+// função serverless /api/gemini, que guarda a chave no servidor e só atende
+// usuários logados e aprovados.
 
-if (!apiKey) {
-  console.warn(
-    "[Aquvaris] Chave da API Gemini não encontrada. " +
-      "Defina VITE_GEMINI_API_KEY no arquivo .env.local"
-  );
+const GEMINI_ENDPOINT = "/api/gemini";
+
+async function callGemini<T>(payload: Record<string, unknown>): Promise<T> {
+  const user = auth.currentUser;
+  if (!user) throw new Error("Login necessário para usar a IA");
+  const token = await user.getIdToken();
+
+  const res = await fetch(GEMINI_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    const detail = await res.json().catch(() => ({}));
+    throw new Error(`[Aquvaris] /api/gemini ${res.status}: ${detail?.error ?? "erro"}`);
+  }
+  return res.json() as Promise<T>;
 }
-
-const ai = new GoogleGenAI({ apiKey });
-const MODEL = "gemini-2.0-flash";
 
 // ─── Tipos internos ───────────────────────────────────────────────────────────
 
@@ -206,98 +217,54 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
 
 // ─── Diagnóstico Textual com Gemini ───────────────────────────────────────────
 
+function urgencyFromScore(total: number): DiagnosticResult["urgency"] {
+  if (total < 40) return "immediate";
+  if (total < 60) return "short_term";
+  if (total < 80) return "monitoring";
+  return "normal";
+}
+
 /**
  * Gera diagnóstico técnico-estratégico baseado nos dados da unidade e vistoria.
- * Output formatado para ser compreensível tanto por técnicos quanto por gestores.
+ * survey e scoreBreakdown são opcionais: sem vistoria, o diagnóstico usa só o
+ * score atual da unidade (e a IA é instruída a reportar baixa confiança).
  */
 export async function generateEnvironmentalDiagnostic(
   unit: UnitIntelligence,
-  survey: TechnicalSurvey,
-  scoreBreakdown: ScoreBreakdown
+  survey?: TechnicalSurvey | null,
+  scoreBreakdown?: ScoreBreakdown | null
 ): Promise<DiagnosticResult> {
-  const prompt = `
-Você é o motor de diagnóstico ambiental da Aquvaris AI. Analise os dados abaixo e gere um diagnóstico técnico-operacional preciso.
-
-## Dados da Unidade
-- Nome: ${unit.name}
-- Endereço: ${unit.address}
-- Score Ambiental Atual: ${scoreBreakdown.total}/100 (${scoreBreakdown.riskLevel})
-
-## Breakdown do Score
-- Risco Ambiental: ${scoreBreakdown.risk}/100 (peso 30%)
-- Camada Hídrica: ${scoreBreakdown.hydric}/100 (peso 25%)
-- Camada Resíduos: ${scoreBreakdown.waste}/100 (peso 20%)
-- Camada Energia: ${scoreBreakdown.energy}/100 (peso 15%)
-- Camada Territorial: ${scoreBreakdown.territorial}/100 (peso 10%)
-
-## Anomalias Detectadas Automaticamente
-${scoreBreakdown.anomalies.length > 0
-  ? scoreBreakdown.anomalies.map((a) => `- ${a}`).join("\n")
-  : "- Nenhuma anomalia crítica detectada nesta vistoria"}
-
-## Dados da Vistoria
-- Vazamento observado: ${survey.hydric?.observedLeaks ? "SIM" : "NÃO"}
-- Consumo hídrico registrado: ${survey.hydric?.meterReading ?? "não informado"}m³
-- Consumo noturno: ${survey.hydric?.nightlyMeterReading ?? "não informado"}m³
-- Leitura energética: ${survey.energy?.kwhReading ?? "não informado"}kWh
-- Taxa de ocupação: ${survey.energy?.occupancyRate ?? "não informado"}%
-- Score de segregação de resíduos: ${survey.waste?.segregationScore ?? "não informado"}/100
-- Categoria de risco: ${survey.risk?.riskCategory ?? "não classificado"}
-- Observações técnicas: ${survey.technicalNotes || "nenhuma observação registrada"}
-
-## Instruções de Output
-Responda APENAS com um JSON válido, sem markdown, sem explicações fora do JSON:
-
-{
-  "summary": "resumo executivo em 1-2 frases, direto e acionável",
-  "anomalies": ["anomalia 1 com linguagem técnica", "anomalia 2"],
-  "recommendations": ["recomendação 1 priorizada", "recomendação 2", "recomendação 3"],
-  "confidence": número entre 0 e 100,
-  "urgency": "immediate" | "short_term" | "monitoring" | "normal"
-}
-
-Regras:
-- summary: máximo 2 frases, linguagem objetiva
-- anomalies: liste apenas as reais, com dados concretos quando disponíveis
-- recommendations: ordene por urgência, máximo 4 recomendações
-- confidence: reflita a completude dos dados fornecidos
-- urgency: "immediate" se score < 40, "short_term" se 40-59, "monitoring" se 60-79, "normal" se >= 80
-`;
+  const total = scoreBreakdown?.total ?? unit.currentScore ?? 0;
+  const anomalies = scoreBreakdown?.anomalies ?? [];
 
   try {
-    const response = await ai.models.generateContent({
-      model: MODEL,
-      contents: prompt,
+    return await callGemini<DiagnosticResult>({
+      kind: "diagnostic",
+      unit: {
+        name: unit.name,
+        address: unit.address,
+        currentScore: unit.currentScore,
+        risk: unit.risk,
+      },
+      survey: survey ?? null,
+      score: scoreBreakdown ?? null,
     });
-
-    const text = response.text?.trim() ?? "";
-    const clean = text.replace(/```json|```/g, "").trim();
-    const parsed = JSON.parse(clean) as DiagnosticResult;
-
-    return parsed;
   } catch (error) {
     console.error("[Aquvaris] Erro ao gerar diagnóstico:", error);
 
     // Fallback seguro baseado nos dados locais
     return {
       summary:
-        scoreBreakdown.total >= 80
+        total >= 80
           ? "Unidade operando dentro dos parâmetros ambientais aceitáveis."
-          : `Score ambiental de ${scoreBreakdown.total}/100 indica necessidade de intervenção.`,
-      anomalies: scoreBreakdown.anomalies,
+          : `Score ambiental de ${total}/100 indica necessidade de intervenção.`,
+      anomalies,
       recommendations:
-        scoreBreakdown.anomalies.length > 0
+        anomalies.length > 0
           ? ["Investigar anomalias identificadas na vistoria", "Agendar vistoria técnica especializada"]
           : ["Manter periodicidade das vistorias preventivas"],
-      confidence: 60,
-      urgency:
-        scoreBreakdown.total < 40
-          ? "immediate"
-          : scoreBreakdown.total < 60
-          ? "short_term"
-          : scoreBreakdown.total < 80
-          ? "monitoring"
-          : "normal",
+      confidence: survey ? 60 : 30,
+      urgency: urgencyFromScore(total),
     };
   }
 }
@@ -305,47 +272,47 @@ Regras:
 // ─── Análise de Imagens (Gemini Vision) ───────────────────────────────────────
 
 /**
+ * Reduz a imagem para no máximo 1280px e converte para JPEG.
+ * Mantém cada foto abaixo do limite de envio da função serverless.
+ */
+async function compressImage(dataUrl: string, maxSide = 1280, quality = 0.8): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return resolve(dataUrl);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", quality));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+/**
  * Analisa fotos de campo capturadas durante a vistoria.
  * Identifica anomalias visuais: corrosão, descarte irregular, vazamentos visíveis, etc.
+ * Aceita data URLs ("data:image/...;base64,...") — formato gerado pelo FileReader.
  */
 export async function analyzeEvidenceImages(
-  imageBase64List: string[],
+  imageDataUrls: string[],
   context: string
 ): Promise<string> {
-  if (!imageBase64List.length) {
+  if (!imageDataUrls.length) {
     return "Nenhuma imagem de evidência fornecida para análise.";
   }
 
-  const imageParts: Part[] = imageBase64List.map((base64) => ({
-    inlineData: {
-      mimeType: "image/jpeg" as const,
-      data: base64,
-    },
-  }));
-
-  const textPart: Part = {
-    text: `Você é um inspetor ambiental especializado em análise de evidências visuais de campo.
-    
-Contexto da vistoria: ${context}
-
-Analise as imagens fornecidas e identifique:
-1. Evidências visíveis de problemas ambientais (vazamentos, corrosão, descarte irregular, efluentes, etc.)
-2. Condição geral das instalações relevantes para conformidade ambiental
-3. Risco visual imediato (se houver)
-
-Seja técnico e preciso. Máximo 150 palavras. Foque em achados acionáveis.`,
-  };
-
   try {
-    const response = await ai.models.generateContent({
-      model: MODEL,
-      contents: { parts: [textPart, ...imageParts] },
-    });
-
-    return response.text?.trim() ?? "Análise visual não disponível.";
+    const images = await Promise.all(imageDataUrls.slice(0, 4).map((i) => compressImage(i)));
+    const { text } = await callGemini<{ text: string }>({ kind: "evidence", images, context });
+    return text || "Análise visual não disponível.";
   } catch (error) {
     console.error("[Aquvaris] Erro na análise de imagens:", error);
-    return "Não foi possível processar as imagens de evidência. Verifique a conexão e tente novamente.";
+    return "Não foi possível processar as imagens de evidência. Verifique o login e tente novamente.";
   }
 }
 

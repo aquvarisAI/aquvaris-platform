@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { APIProvider, Map, AdvancedMarker, InfoWindow } from '@vis.gl/react-google-maps';
+import { GOOGLE_MAPS_API_KEY } from '../lib/maps';
 import { MapPin, Building2, Activity, AlertTriangle, ShieldCheck, Shield, ShieldAlert, X, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
@@ -52,7 +53,7 @@ const RISK_CONFIG: Record<EnvironmentalRisk, {
   },
 };
 
-const GOOGLE_MAPS_API_KEY = (window as any).process?.env?.GOOGLE_MAPS_PLATFORM_KEY || '';
+
 
 const MAP_STYLE = [
   { elementType: 'geometry', stylers: [{ color: '#0a1628' }] },
