@@ -9,7 +9,7 @@ interface MetricCardProps {
   alert?: boolean;
 }
 
-export function MetricCard({ title, value, status, trend = "up", alert = false }: MetricCardProps) {
+export function MetricCard({ title, value, status, trend, alert = false }: MetricCardProps) {
   return (
     <GlassCard className="min-h-[130px]">
       <p className="text-[10px] uppercase tracking-widest text-slate-400 font-mono">{title}</p>
@@ -17,14 +17,11 @@ export function MetricCard({ title, value, status, trend = "up", alert = false }
       <div className="mt-4 flex items-end justify-between">
         <h2 className="text-3xl font-bold text-white tracking-tight">{value}</h2>
 
-        {trend === "up" ? (
-          <ArrowUpRight className="text-emerald-400" size={22} />
-        ) : (
-          <ArrowDownRight className="text-red-400" size={22} />
-        )}
+        {trend === "up" && <ArrowUpRight className="text-emerald-400" size={22} />}
+        {trend === "down" && <ArrowDownRight className="text-red-400" size={22} />}
       </div>
 
-      <p className={`mt-3 text-xs font-medium ${alert ? "text-red-400" : "text-emerald-400"}`}>
+      <p className={`mt-3 text-xs font-medium ${alert ? "text-red-400" : "text-slate-400"}`}>
         {status}
       </p>
     </GlassCard>

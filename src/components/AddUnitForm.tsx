@@ -80,11 +80,8 @@ export function AddUnitForm({ onClose, onSuccess }: AddUnitFormProps) {
         risk: EnvironmentalRisk.LOW,
         ownerId: auth.currentUser.uid,
         alerts: [],
-        consumptionHistory: Array.from({ length: 24 }, (_, i) => ({
-          timestamp: `${i}:00`,
-          value: Math.random() * 30 + 10,
-          expected: 25
-        }))
+        // Sem medições ainda: o histórico é preenchido quando houver dados reais.
+        consumptionHistory: []
       });
       onSuccess();
     } catch (error) {

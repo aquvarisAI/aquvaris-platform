@@ -22,13 +22,8 @@ interface SurveyDashboardProps {
 
 type FilterType = 'all' | 'processing' | 'pending';
 
-const MOCK_INSPECTIONS = [
-  { tag: "VST-2024-0812", unit: "Parque Industrial Alfa", date: "Hoje, 10:45", status: "processing", score: "42/100" },
-  { tag: "VST-2024-0811", unit: "Centro Logístico Beta", date: "Ontem, 16:20", status: "completed", score: "88/100" },
-  { tag: "VST-2024-0809", unit: "Centro de Negócios Gama", date: "05 Mai", status: "pending", score: "65/100" },
-  { tag: "VST-2024-0808", unit: "Parque Industrial Alfa", date: "04 Mai", status: "pending", score: "--/100" },
-  { tag: "VST-2024-0805", unit: "Centro Logístico Beta", date: "02 Mai", status: "processing", score: "71/100" },
-];
+// Ainda não há consulta de todas as vistorias: a lista começa vazia em vez de mostrar exemplos.
+const INSPECTIONS: { tag: string; unit: string; date: string; status: string; score: string }[] = [];
 
 const STATUS_LABELS: Record<string, string> = {
   processing: "Em Análise IA",
@@ -52,14 +47,14 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
     u.address.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const filteredInspections = MOCK_INSPECTIONS.filter((inspection) => {
+  const filteredInspections = INSPECTIONS.filter((inspection) => {
     if (filter === 'processing') return inspection.status === 'processing';
     if (filter === 'pending') return inspection.status === 'pending';
     return true;
   });
 
-  const processingCount = MOCK_INSPECTIONS.filter(i => i.status === 'processing').length;
-  const pendingCount = MOCK_INSPECTIONS.filter(i => i.status === 'pending').length;
+  const processingCount = INSPECTIONS.filter(i => i.status === 'processing').length;
+  const pendingCount = INSPECTIONS.filter(i => i.status === 'pending').length;
 
   const handleSelectUnit = (unit: UnitIntelligence) => {
     setIsUnitModalOpen(false);

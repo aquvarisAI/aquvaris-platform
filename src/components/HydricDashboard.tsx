@@ -17,8 +17,20 @@ const RISK_COLOR: Record<EnvironmentalRisk, string> = {
   [EnvironmentalRisk.CRITICAL]: '#EF4444',
 };
 
+import { EmptyState } from './ui/DemoNotice';
+
 export function HydricDashboard({ units }: HydricDashboardProps) {
-  const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence>(units[0]);
+  const [pickedUnit, setSelectedUnit] = useState<UnitIntelligence | undefined>(units[0]);
+  const selectedUnit = pickedUnit ?? units[0];
+
+  if (!selectedUnit || selectedUnit.consumptionHistory.length === 0) {
+    return (
+      <EmptyState
+        title="Ainda não há dados de consumo hídrico"
+        text="Este painel aparece quando uma unidade cadastrada tiver medições reais de consumo de água."
+      />
+    );
+  }
 
   const totalConsumption = selectedUnit.consumptionHistory.reduce((acc, d) => acc + d.value, 0);
   const totalExpected = selectedUnit.consumptionHistory.reduce((acc, d) => acc + d.expected, 0);

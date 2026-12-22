@@ -25,6 +25,8 @@ const RISK_SCENARIOS = [
   { title: 'Descarte Irregular de Resíduos', probability: 35, impact: 80, category: 'Operacional' },
 ];
 
+import { DemoNotice } from './ui/DemoNotice';
+
 export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
   const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence | null>(null);
 
@@ -45,6 +47,8 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
         <h1 className="text-2xl font-bold tracking-tight">Matriz de Riscos</h1>
         <p className="text-sm text-slate-400">Gestão de riscos ambientais e conformidade ESG</p>
       </header>
+
+      <DemoNotice>Os cenários de risco (probabilidade e impacto) são ilustrativos. As contagens por nível de risco vêm das unidades cadastradas.</DemoNotice>
 
       {/* KPIs */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">

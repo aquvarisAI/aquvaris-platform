@@ -34,6 +34,8 @@ const ESG_SCORES = [
   { label: 'Risk Score', value: 70, icon: Shield, color: '#F97316' },
 ];
 
+import { DemoNotice } from './ui/DemoNotice';
+
 export function ReportsDashboard({ units }: ReportsDashboardProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'certifications' | 'reports'>('overview');
 
@@ -65,6 +67,8 @@ export function ReportsDashboard({ units }: ReportsDashboardProps) {
           ))}
         </div>
       </header>
+
+      <DemoNotice>Certificações, relatórios e scores ESG desta tela são exemplos de como o painel vai funcionar. Nenhum deles foi emitido ou medido.</DemoNotice>
 
       {activeTab === 'overview' && (
         <div className="space-y-6">
