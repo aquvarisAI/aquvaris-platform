@@ -6,6 +6,7 @@ import { auth, loginWithGoogle, logout, db, testFirestoreConnection } from './li
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
 import { Sidebar } from './components/Sidebar';
+import { Landing } from './components/Landing';
 import { SurveyForm } from './components/SurveyForm';
 import { AddUnitForm } from './components/AddUnitForm';
 import { MetricCard } from './components/MetricCard';
@@ -51,6 +52,7 @@ export default function App() {
   const [unitSurveys, setUnitSurveys]                 = useState<TechnicalSurvey[]>([]);
   const [activeTab, setActiveTab]                     = useState('dashboard');
   const [accessStatus, setAccessStatus]               = useState<AccessStatus | 'loading' | 'admin'>('loading');
+  const [authChecked, setAuthChecked]                 = useState(false);
   const [tenantId, setTenantId]                       = useState<string | null>(null);
   const [userRole, setUserRole]                       = useState<UserRole | null>(null);
   const [isAdminPanelOpen, setIsAdminPanelOpen]       = useState(false);
@@ -60,6 +62,7 @@ export default function App() {
     let stopSnapshot: (() => void) | null = null;
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
+      setAuthChecked(true);
       if (stopSnapshot) { stopSnapshot(); stopSnapshot = null; }
       if (currentUser) {
         await requestAccess(
@@ -148,6 +151,14 @@ export default function App() {
     setSelectedUnit(unit);
     setIsSurveyOpen(true);
   };
+
+  // Visitante sem login vê a página pública, não o painel vazio.
+  if (!authChecked) {
+    return <div className="h-screen w-full bg-[#080C14]" />;
+  }
+  if (!user) {
+    return <Landing />;
+  }
 
   if (user && accessStatus !== 'approved' && accessStatus !== 'admin' && accessStatus !== 'loading') {
     return <AccessGate user={user} status={accessStatus as 'pending' | 'rejected'} />;

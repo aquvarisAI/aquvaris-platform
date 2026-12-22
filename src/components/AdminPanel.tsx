@@ -8,6 +8,13 @@ import {
   type PlanType,
 } from '../lib/access';
 import type { User } from 'firebase/auth';
+import { collection, getDocs, orderBy, query } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+
+interface ContactRequest {
+  id: string; name: string; company: string; role?: string; email: string;
+  phone?: string; segment?: string; pain?: string; createdAt?: { toDate: () => Date };
+}
 
 interface Props {
   currentUser: User;
@@ -31,11 +38,18 @@ export function AdminPanel({ currentUser, onClose }: Props) {
   const [loading, setLoading]   = useState(true);
   const [filter, setFilter]     = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
   const [acting, setActing]     = useState<string | null>(null);
+  const [contacts, setContacts] = useState<ContactRequest[]>([]);
 
   const load = async () => {
     setLoading(true);
     const data = await listAccessRequests();
     setRequests(data);
+    try {
+      const snap = await getDocs(query(collection(db, 'contactRequests'), orderBy('createdAt', 'desc')));
+      setContacts(snap.docs.map(d => ({ id: d.id, ...d.data() } as ContactRequest)));
+    } catch (err) {
+      console.error('[Aquvaris] Pedidos de diagnóstico:', err);
+    }
     setLoading(false);
   };
 
@@ -69,6 +83,19 @@ export function AdminPanel({ currentUser, onClose }: Props) {
             <p className="text-slate-400 text-xs font-mono mt-1">{requests.length} solicitações no total</p>
           </div>
           <button onClick={onClose} className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 text-slate-400 hover:text-white hover:bg-white/10 transition-all flex items-center justify-center text-lg">✕</button>
+        </div>
+
+        {/* Pedidos de diagnóstico vindos da página pública */}
+        <div className="p-4 border-b border-white/5 space-y-3">
+          <h3 className="text-white font-semibold text-sm">Pedidos de diagnóstico do site ({contacts.length})</h3>
+          {contacts.length === 0 && <p className="text-slate-500 text-xs font-mono">Nenhum pedido ainda.</p>}
+          {contacts.map(c => (
+            <div key={c.id} className="bg-white/5 border border-white/5 rounded-xl p-4 text-sm">
+              <p className="text-white font-semibold">{c.name} · {c.company}{c.role ? ` (${c.role})` : ''}</p>
+              <p className="text-slate-400 text-xs font-mono mt-1">{c.email}{c.phone ? ` · ${c.phone}` : ''}{c.segment ? ` · ${c.segment}` : ''}{c.createdAt ? ` · ${c.createdAt.toDate().toLocaleDateString('pt-BR')}` : ''}</p>
+              {c.pain && <p className="text-slate-300 text-xs mt-2 whitespace-pre-line">{c.pain}</p>}
+            </div>
+          ))}
         </div>
 
         {/* Filtros */}

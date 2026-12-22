@@ -28,6 +28,24 @@ service cloud.firestore {
     }
 
     // ── CRM interno: só admin ────────────────────────────
+    // ── Pedidos de diagnóstico da página pública ─────────
+    // Qualquer visitante cria; só a admin lê. Ninguém edita ou apaga pelo app.
+    match /contactRequests/{requestId} {
+      allow create: if request.resource.data.keys().hasOnly(
+                         ['name','company','role','email','phone','segment','pain','source','createdAt'])
+                    && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
+                    && request.resource.data.company is string && request.resource.data.company.size() > 0 && request.resource.data.company.size() <= 160
+                    && request.resource.data.email is string && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') && request.resource.data.email.size() <= 160
+                    && request.resource.data.role is string && request.resource.data.role.size() <= 120
+                    && request.resource.data.phone is string && request.resource.data.phone.size() <= 40
+                    && request.resource.data.segment is string && request.resource.data.segment.size() <= 60
+                    && request.resource.data.pain is string && request.resource.data.pain.size() <= 1500
+                    && request.resource.data.source == 'site'
+                    && request.resource.data.createdAt == request.time;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
     match /leads/{leadId} {
       allow read, write: if isAdmin();
     }
