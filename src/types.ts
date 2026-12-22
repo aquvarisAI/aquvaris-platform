@@ -21,7 +21,23 @@ export interface EnvironmentalImpact {
 export interface ConsumptionData {
   timestamp: string;
   value: number;
-  expected: number;
+  /** Meta ou consumo esperado, quando o cliente informa. */
+  expected?: number;
+  /** Linha da planilha de origem, quando o dado veio de importação. */
+  sourceRow?: number;
+}
+
+/** Registro de cada arquivo importado: de onde veio cada número. */
+export interface DataSource {
+  kind: 'agua';
+  fileName: string;
+  importedAt: string;
+  rowsUsed: number;
+  rowsSkipped: number;
+  dateColumn: string;
+  valueColumn: string;
+  originalUnit: string;
+  period: string;
 }
 
 export interface UnitIntelligence {
@@ -33,6 +49,7 @@ export interface UnitIntelligence {
   currentScore: number; // 0-100
   risk: EnvironmentalRisk;
   consumptionHistory: ConsumptionData[];
+  dataSources?: DataSource[];
   alerts: Array<{
     type: AlertType;
     message: string;
