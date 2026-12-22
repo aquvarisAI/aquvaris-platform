@@ -27,69 +27,6 @@ import { AdminPanel } from './components/AdminPanel';
 import { requestAccess, getAccessRequest, isAdminEmail } from './lib/access';
 import type { AccessStatus, UserRole } from './lib/access';
 
-const DEFAULT_MOCK_UNITS: UnitIntelligence[] = [
-  {
-    id: 'unit-1',
-    name: 'Parque Industrial Alfa',
-    address: 'Setor Industrial, 102 - Brasília',
-    lat: -15.7942,
-    lng: -47.8822,
-    currentScore: 42,
-    risk: EnvironmentalRisk.HIGH,
-    consumptionHistory: Array.from({ length: 24 }, (_, i) => ({
-      timestamp: `${i}:00`,
-      value: i > 2 && i < 5 ? 150 : (Math.random() * 50 + 40),
-      expected: 45
-    })),
-    alerts: [
-      {
-        type: AlertType.LEAK,
-        message: 'Suspeita de vazamento noturno (02:00 - 05:00)',
-        severity: EnvironmentalRisk.HIGH,
-        timestamp: '2024-05-06T03:15:00Z'
-      }
-    ],
-    lastDiagnostic: 'Análise preliminar sugere falha em válvula de retenção no setor B.'
-  },
-  {
-    id: 'unit-2',
-    name: 'Centro Logístico Beta',
-    address: 'Rodovia BR-153, KM 12',
-    lat: -15.8200,
-    lng: -47.9200,
-    currentScore: 88,
-    risk: EnvironmentalRisk.LOW,
-    consumptionHistory: Array.from({ length: 24 }, (_, i) => ({
-      timestamp: `${i}:00`,
-      value: Math.random() * 20 + 10,
-      expected: 15
-    })),
-    alerts: [],
-  },
-  {
-    id: 'unit-3',
-    name: 'Centro de Negócios Gama',
-    address: 'Av. Paulista, 1500 - SP',
-    lat: -15.7500,
-    lng: -47.8500,
-    currentScore: 65,
-    risk: EnvironmentalRisk.MEDIUM,
-    consumptionHistory: Array.from({ length: 24 }, (_, i) => ({
-      timestamp: `${i}:00`,
-      value: Math.random() * 30 + 30,
-      expected: 35
-    })),
-    alerts: [
-      {
-        type: AlertType.ANOMALY,
-        message: 'Consumo acima da média operacional',
-        severity: EnvironmentalRisk.MEDIUM,
-        timestamp: '2024-05-06T14:20:00Z'
-      }
-    ],
-  }
-];
-
 const TAB_LABELS: Record<string, string> = {
   dashboard:   'Geral',
   surveys:     'Vistorias',
@@ -106,7 +43,7 @@ const TAB_LABELS: Record<string, string> = {
 
 export default function App() {
   const [user, setUser]                               = useState<User | null>(null);
-  const [units, setUnits]                             = useState<UnitIntelligence[]>(DEFAULT_MOCK_UNITS);
+  const [units, setUnits]                             = useState<UnitIntelligence[]>([]);
   const [selectedUnit, setSelectedUnit]               = useState<UnitIntelligence | null>(null);
   const [isDiagnosticLoading, setIsDiagnosticLoading] = useState(false);
   const [aiDiagnostic, setAiDiagnostic]               = useState<string | null>(null);
@@ -148,7 +85,7 @@ export default function App() {
               id: d.id,
               ...d.data()
             } as UnitIntelligence));
-            if (fetchedUnits.length > 0) setUnits(fetchedUnits);
+            setUnits(fetchedUnits);
           }, (error) => {
             if (error.message.includes('permissions') && !auth.currentUser) return;
             console.error('Firestore Error:', error);
@@ -158,14 +95,14 @@ export default function App() {
         setAccessStatus('loading');
         setTenantId(null);
         setUserRole(null);
-        setUnits(DEFAULT_MOCK_UNITS);
+        setUnits([]);
       }
     });
     return () => { unsubscribe(); if (stopSnapshot) stopSnapshot(); };
   }, []);
 
   useEffect(() => {
-    if (user && selectedUnit && !selectedUnit.id.startsWith('unit-')) {
+    if (user && selectedUnit) {
       const q = query(collection(db, 'surveys'), where('unitId', '==', selectedUnit.id));
       const stop = onSnapshot(q, (snapshot) => {
         setUnitSurveys(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as TechnicalSurvey)));
@@ -182,6 +119,12 @@ export default function App() {
       u.address.toLowerCase().includes(searchTerm.toLowerCase())
     );
   }, [units, searchTerm]);
+
+  const recentAlerts = useMemo(() =>
+    units.flatMap(u => u.alerts.map(a => ({ ...a, unit: u.name })))
+      .sort((a, b) => (b.timestamp ?? '').localeCompare(a.timestamp ?? ''))
+      .slice(0, 6),
+  [units]);
 
   const getDiagnostic = async () => {
     // Usa a unidade selecionada; no painel geral (sem seleção), usa a primeira.
@@ -290,11 +233,11 @@ export default function App() {
               </button>
             </header>
             <section className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 lg:gap-4 font-mono">
-              <MetricCard title="Empresas" value={units.length.toString()} status="+12%" />
-              <MetricCard title="Consumo Hídrico" value="1.8M L" status="-8%" trend="down" />
-              <MetricCard title="Risco Amb." value={units.filter(u => u.risk === EnvironmentalRisk.HIGH || u.risk === EnvironmentalRisk.CRITICAL).length.toString()} status="Atenção" trend="up" alert />
-              <MetricCard title="Alertas" value={(units.reduce((acc, u) => acc + u.alerts.length, 0) || 15).toString()} status="Ativos" trend="up" alert />
-              <MetricCard title="Score Médio" value={`${Math.round(units.reduce((acc, u) => acc + u.currentScore, 0) / units.length)}/100`} status="Bom" />
+              <MetricCard title="Empresas" value={units.length.toString()} status={units.length ? 'Cadastradas' : 'Nenhuma ainda'} />
+              <MetricCard title="Consumo Hídrico" value="—" status="Sem dados" />
+              <MetricCard title="Risco Amb." value={units.filter(u => u.risk === EnvironmentalRisk.HIGH || u.risk === EnvironmentalRisk.CRITICAL).length.toString()} status="Alto ou crítico" alert={units.some(u => u.risk === EnvironmentalRisk.HIGH || u.risk === EnvironmentalRisk.CRITICAL)} />
+              <MetricCard title="Alertas" value={units.reduce((acc, u) => acc + u.alerts.length, 0).toString()} status="Ativos" alert={units.some(u => u.alerts.length > 0)} />
+              <MetricCard title="Score Médio" value={units.length ? `${Math.round(units.reduce((acc, u) => acc + u.currentScore, 0) / units.length)}/100` : '—'} status={units.length ? 'Média das unidades' : 'Sem dados'} />
             </section>
             <section className="grid grid-cols-1 xl:grid-cols-3 gap-6">
               <div className="xl:col-span-2 overflow-hidden rounded-2xl border border-white/5">
@@ -303,18 +246,12 @@ export default function App() {
               <GlassCard className="flex flex-col h-[400px] xl:h-auto">
                 <h2 className="text-lg font-bold mb-5 tracking-tight">Alertas Recentes</h2>
                 <div className="space-y-3 flex-1 overflow-y-auto scrollbar-hide">
-                  {[
-                    { title: "Consumo anômalo", company: "Empresa Metalúrgica X", color: "text-red-400" },
-                    { title: "Vazamento noturno", company: "Indústria Y", color: "text-yellow-400" },
-                    { title: "Resíduo fora padrão", company: "Química Z", color: "text-emerald-400" },
-                    { title: "Efluente acima", company: "Têxtil W", color: "text-red-400" },
-                  ].map((alert, index) => (
+                  {recentAlerts.length === 0 ? (
+                    <p className="text-xs text-slate-400">Nenhum alerta registrado. Os alertas aparecem aqui quando uma unidade cadastrada gera um.</p>
+                  ) : recentAlerts.map((alert, index) => (
                     <div key={index} className="rounded-xl bg-white/5 p-4 border border-white/5 hover:border-white/10 transition-colors">
-                      <div className="flex items-center justify-between mb-1">
-                        <p className={`text-[11px] lg:text-xs font-bold leading-none ${alert.color}`}>{alert.title}</p>
-                        <span className="text-[9px] font-mono opacity-30">2m</span>
-                      </div>
-                      <p className="text-[10px] text-slate-400 font-mono uppercase tracking-tighter opacity-60 truncate">{alert.company}</p>
+                      <p className="text-[11px] lg:text-xs font-bold leading-none text-amber-300 mb-1">{alert.message}</p>
+                      <p className="text-[10px] text-slate-400 font-mono uppercase tracking-tighter opacity-60 truncate">{alert.unit}</p>
                     </div>
                   ))}
                 </div>
@@ -330,18 +267,13 @@ export default function App() {
               <AIDiagnosis diagnostic={aiDiagnostic} onExecute={getDiagnostic} loading={isDiagnosticLoading} />
               <GlassCard>
                 <div className="flex items-center justify-between mb-5">
-                  <h2 className="text-lg font-bold tracking-tight">Protocolo Ativo</h2>
+                  <h2 className="text-lg font-bold tracking-tight">Etapas da Vistoria</h2>
                   <button onClick={() => setActiveTab('surveys')} className="text-[9px] font-mono text-emerald-400 hover:underline uppercase tracking-widest">
                     Abrir Auditoria
                   </button>
                 </div>
                 <div className="space-y-2 cursor-pointer" onClick={() => setActiveTab('surveys')}>
-                  {[
-                    ["Identificação", "Completo", "text-emerald-400"],
-                    ["Território", "Completo", "text-emerald-400"],
-                    ["Água", "Em análise", "text-emerald-400"],
-                    ["Resíduos", "Pendente", "text-slate-500"],
-                  ].map(([layer, status, statusColor], index) => (
+                  {["Identificação", "Território", "Água", "Resíduos"].map((layer, index) => (
                     <div key={index} className="flex items-center justify-between rounded-xl bg-white/5 p-3 lg:p-4 border border-white/5 group hover:border-white/10 transition-all">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center text-[10px] font-mono text-emerald-400 border border-white/5 shrink-0">
@@ -349,7 +281,6 @@ export default function App() {
                         </div>
                         <p className="text-xs lg:text-sm font-semibold text-white uppercase tracking-tight">{layer}</p>
                       </div>
-                      <span className={`text-[10px] font-bold uppercase tracking-widest ${statusColor}`}>{status}</span>
                     </div>
                   ))}
                 </div>
@@ -390,7 +321,7 @@ export default function App() {
           onClose={() => setIsSurveyOpen(false)}
           onSuccess={async (newSurveyScore) => {
             setIsSurveyOpen(false);
-            if (selectedUnit.id && !selectedUnit.id.startsWith('unit-')) {
+            if (selectedUnit.id) {
               const unitRef = doc(db, 'units', selectedUnit.id);
               await updateDoc(unitRef, { currentScore: newSurveyScore });
             }

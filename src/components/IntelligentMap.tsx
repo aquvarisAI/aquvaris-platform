@@ -76,8 +76,8 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
   const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence | null>(null);
   const [filterRisk, setFilterRisk] = useState<EnvironmentalRisk | 'all'>('all');
 
-  const centerLat = units.reduce((acc, u) => acc + u.lat, 0) / units.length;
-  const centerLng = units.reduce((acc, u) => acc + u.lng, 0) / units.length;
+  const centerLat = units.length ? units.reduce((acc, u) => acc + u.lat, 0) / units.length : -15.78; // centro do Brasil sem unidades
+  const centerLng = units.length ? units.reduce((acc, u) => acc + u.lng, 0) / units.length : -47.93;
 
   const filteredUnits = filterRisk === 'all'
     ? units

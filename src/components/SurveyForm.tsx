@@ -139,7 +139,7 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
         <div className="w-72 bg-[#0F172A]/50 border-r border-white/5 flex flex-col shrink-0 overflow-y-auto scrollbar-hide">
           <div className="p-8 border-b border-white/5">
             <h2 className="text-sm font-bold uppercase tracking-[0.2em] mb-1">Protocolo de Vistoria</h2>
-            <p className="text-[10px] font-mono text-gray-500 uppercase tracking-widest whitespace-nowrap">Vistoria #VST-{new Date().getFullYear()}-{(Math.random() * 10000).toFixed(0)}</p>
+            <p className="text-[10px] font-mono text-gray-500 uppercase tracking-widest whitespace-nowrap">Nova vistoria · {new Date().toLocaleDateString('pt-BR')}</p>
           </div>
           
           <div className="flex-1">

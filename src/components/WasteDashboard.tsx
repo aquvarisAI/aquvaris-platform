@@ -27,8 +27,10 @@ const MONTHLY_DATA = [
   { mes: 'Jun', gerado: 360, desviado: 310 },
 ];
 
+import { DemoNotice } from './ui/DemoNotice';
+
 export function WasteDashboard({ units }: WasteDashboardProps) {
-  const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence>(units[0]);
+  const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence | undefined>(units[0]);
 
   const recyclablePercent = WASTE_CATEGORIES.filter(w => w.recyclable).reduce((acc, w) => acc + w.value, 0);
   const circularityScore = Math.round(recyclablePercent * 0.9);
@@ -49,7 +51,7 @@ export function WasteDashboard({ units }: WasteDashboardProps) {
               onClick={() => setSelectedUnit(u)}
               className={cn(
                 'px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-all',
-                selectedUnit.id === u.id
+                selectedUnit?.id === u.id
                   ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
                   : 'bg-white/5 border-white/5 text-slate-500 hover:text-white'
               )}
@@ -59,6 +61,8 @@ export function WasteDashboard({ units }: WasteDashboardProps) {
           ))}
         </div>
       </header>
+
+      <DemoNotice />
 
       {/* KPIs */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
