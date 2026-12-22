@@ -11,23 +11,23 @@ import {
   Settings,
   ShieldCheck,
   ChevronRight,
-  Briefcase
 } from 'lucide-react';
 
 interface SidebarProps {
   onAddUnit: () => void;
   activeTab: string;
   onTabChange: (tab: string) => void;
+  /** Abas internas da Aquvaris (CRM) só aparecem para a administradora. */
+  isAdmin?: boolean;
 }
 
-export function Sidebar({ onAddUnit, activeTab, onTabChange }: SidebarProps) {
+export function Sidebar({ onAddUnit, activeTab, onTabChange, isAdmin = false }: SidebarProps) {
   const menuItems = [
     { id: 'dashboard', icon: LayoutDashboard, label: 'Geral', mobileLabel: 'Home' },
     { id: 'surveys', icon: ClipboardCheck, label: 'Vistorias', mobileLabel: 'Vistorias' },
     { id: 'units', icon: Building2, label: 'Empresas', mobileLabel: 'Unidades' },
     { id: 'diagnostics', icon: BrainCircuit, Users, label: 'IA', mobileLabel: 'IA' },
-    { id: 'crm', icon: Users, label: 'CRM', mobileLabel: 'CRM' },
-    { id: 'portfolio', icon: Briefcase, Users, label: 'Portfólio', mobileLabel: 'Carreira' },
+    ...(isAdmin ? [{ id: 'crm', icon: Users, label: 'CRM (interno)', mobileLabel: 'CRM' }] : []),
   ];
 
   const secondaryItems = [

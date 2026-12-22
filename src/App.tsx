@@ -13,7 +13,6 @@ import { EnvironmentalMap } from './components/EnvironmentalMap';
 import { AIDiagnosis } from './components/AIDiagnosis';
 import { GlassCard } from './components/ui/GlassCard';
 import { SurveyDashboard } from './components/SurveyDashboard';
-import { Portfolio } from './components/Portfolio';
 import { CRMKanban } from './components/CRMKanban';
 import { CompanyDashboard } from './components/CompanyDashboard';
 import { IntelligentMap } from './components/IntelligentMap';
@@ -33,7 +32,6 @@ const TAB_LABELS: Record<string, string> = {
   units:       'Empresas',
   diagnostics: 'IA',
   crm:         'CRM',
-  portfolio:   'Portfólio',
   map:         'Mapa Inteligente',
   hydric:      'Consumo Hídrico',
   waste:       'Resíduos',
@@ -158,6 +156,7 @@ export default function App() {
   return (
     <div className="flex flex-col lg:flex-row h-screen w-full bg-[#080C14] text-[#F8FAFC] font-sans selection:bg-emerald-500 selection:text-white overflow-hidden">
       <Sidebar
+        isAdmin={accessStatus === 'admin'}
         onAddUnit={() => setIsAddUnitOpen(true)}
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -297,15 +296,14 @@ export default function App() {
         {activeTab === 'waste'       && <WasteDashboard units={units} />}
         {activeTab === 'risks'       && <RiskDashboard units={units} onStartSurvey={startSurveyForUnit} />}
         {activeTab === 'reports'     && <ReportsDashboard units={units} />}
-        {activeTab === 'portfolio'   && <Portfolio />}
-        {activeTab === 'crm' && user && (userRole === 'admin' || tenantId) && (
+        {activeTab === 'crm' && user && accessStatus === 'admin' && (
           <CRMKanban
             userId={user.uid}
             tenantId={tenantId}
-            isAdmin={userRole === 'admin'}
+            isAdmin
           />
         )}
-        {!['dashboard','surveys','units','diagnostics','map','hydric','waste','risks','reports','portfolio','crm'].includes(activeTab) && (
+        {!['dashboard','surveys','units','diagnostics','map','hydric','waste','risks','reports','crm'].includes(activeTab) && (
           <div className="flex-1 flex items-center justify-center opacity-30">
             <div className="text-center group">
               <Settings className="mx-auto mb-4 group-hover:rotate-45 transition-transform" size={48} />
