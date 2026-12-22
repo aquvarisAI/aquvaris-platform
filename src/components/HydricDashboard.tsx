@@ -18,31 +18,62 @@ const RISK_COLOR: Record<EnvironmentalRisk, string> = {
 };
 
 import { EmptyState } from './ui/DemoNotice';
+import { ImportData } from './ImportData';
+import { FileSpreadsheet } from 'lucide-react';
 
 export function HydricDashboard({ units }: HydricDashboardProps) {
   const [pickedUnit, setSelectedUnit] = useState<UnitIntelligence | undefined>(units[0]);
-  const selectedUnit = pickedUnit ?? units[0];
+  const [importOpen, setImportOpen] = useState(false);
+  // Sempre a versão mais recente da unidade (os dados chegam em tempo real do Firestore).
+  const selectedUnit = units.find(u => u.id === pickedUnit?.id) ?? units[0];
 
-  if (!selectedUnit || selectedUnit.consumptionHistory.length === 0) {
+  const importModal = importOpen && (
+    <ImportData units={units} initialUnitId={selectedUnit?.id} onClose={() => setImportOpen(false)} />
+  );
+
+  if (!selectedUnit) {
     return (
       <EmptyState
         title="Ainda não há dados de consumo hídrico"
-        text="Este painel aparece quando uma unidade cadastrada tiver medições reais de consumo de água."
+        text="Cadastre uma unidade em Empresas e depois importe a planilha de consumo de água dela."
       />
     );
   }
 
+  if (selectedUnit.consumptionHistory.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-8">
+        <div className="max-w-md text-center space-y-4">
+          <p className="text-base font-semibold text-white">{selectedUnit.name} ainda não tem dados de consumo</p>
+          <p className="text-sm text-slate-400">Importe a planilha que a empresa já usa (.xlsx ou .csv), com uma coluna de data e uma de consumo. Cada número fica ligado à linha do arquivo de origem.</p>
+          {units.length > 1 && (
+            <select className="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm" value={selectedUnit.id} onChange={e => setSelectedUnit(units.find(u => u.id === e.target.value))}>
+              {units.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          )}
+          <button onClick={() => setImportOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 font-semibold text-[#04140D] hover:bg-emerald-400">
+            <FileSpreadsheet size={18} aria-hidden="true" /> Importar planilha
+          </button>
+        </div>
+        {importModal}
+      </div>
+    );
+  }
+
+  const hasExpected = selectedUnit.consumptionHistory.some(d => d.expected !== undefined);
+  const lastSource = selectedUnit.dataSources?.filter(s => s.kind === 'agua').slice(-1)[0];
+
   const totalConsumption = selectedUnit.consumptionHistory.reduce((acc, d) => acc + d.value, 0);
-  const totalExpected = selectedUnit.consumptionHistory.reduce((acc, d) => acc + d.expected, 0);
-  const efficiency = Math.round((1 - (totalConsumption - totalExpected) / totalExpected) * 100);
+  const totalExpected = selectedUnit.consumptionHistory.reduce((acc, d) => acc + (d.expected ?? 0), 0);
+  const efficiency = hasExpected && totalExpected > 0 ? Math.round((1 - (totalConsumption - totalExpected) / totalExpected) * 100) : null;
   const hasLeaks = selectedUnit.alerts.some(a => a.type === 'LEAK');
 
-  const waterPositiveScore = Math.min(100, Math.max(0, efficiency));
+  const waterPositiveScore = efficiency === null ? null : Math.min(100, Math.max(0, efficiency));
 
   const comparisonData = units.map(u => ({
     name: u.name.split(' ').slice(0, 2).join(' '),
     consumo: Math.round(u.consumptionHistory.reduce((acc, d) => acc + d.value, 0)),
-    esperado: Math.round(u.consumptionHistory.reduce((acc, d) => acc + d.expected, 0)),
+    esperado: Math.round(u.consumptionHistory.reduce((acc, d) => acc + (d.expected ?? 0), 0)),
     score: u.currentScore,
   }));
 
@@ -52,9 +83,12 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Consumo Hídrico</h1>
-          <p className="text-sm text-slate-400">Water Positive Intelligence — monitoramento em tempo real</p>
+          <p className="text-sm text-slate-400">Consumo de água por unidade, a partir dos arquivos importados</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={() => setImportOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20">
+            <FileSpreadsheet size={14} aria-hidden="true" /> Importar planilha
+          </button>
           {units.map((u) => (
             <button
               key={u.id}
@@ -77,11 +111,11 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
         {[
           {
             label: 'Water Positive Score',
-            value: `${waterPositiveScore}`,
-            unit: '/100',
+            value: waterPositiveScore === null ? '—' : `${waterPositiveScore}`,
+            unit: waterPositiveScore === null ? '' : '/100',
             icon: Droplets,
-            color: waterPositiveScore >= 70 ? 'text-emerald-400' : waterPositiveScore >= 50 ? 'text-amber-400' : 'text-red-400',
-            sub: waterPositiveScore >= 70 ? 'Eficiente' : waterPositiveScore >= 50 ? 'Atenção' : 'Crítico',
+            color: waterPositiveScore === null ? 'text-slate-400' : waterPositiveScore >= 70 ? 'text-emerald-400' : waterPositiveScore >= 50 ? 'text-amber-400' : 'text-red-400',
+            sub: waterPositiveScore === null ? 'Sem meta informada' : waterPositiveScore >= 70 ? 'Eficiente' : waterPositiveScore >= 50 ? 'Atenção' : 'Crítico',
           },
           {
             label: 'Consumo Total',
@@ -89,15 +123,15 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
             unit: 'm³',
             icon: Activity,
             color: 'text-blue-400',
-            sub: '24 horas',
+            sub: lastSource?.period ?? 'período importado',
           },
           {
             label: 'Desvio do Esperado',
-            value: `${totalConsumption > totalExpected ? '+' : ''}${Math.round(((totalConsumption - totalExpected) / totalExpected) * 100)}`,
-            unit: '%',
-            icon: totalConsumption > totalExpected ? TrendingUp : TrendingDown,
-            color: totalConsumption > totalExpected ? 'text-red-400' : 'text-emerald-400',
-            sub: totalConsumption > totalExpected ? 'Acima do esperado' : 'Abaixo do esperado',
+            value: efficiency === null ? '—' : `${totalConsumption > totalExpected ? '+' : ''}${Math.round(((totalConsumption - totalExpected) / totalExpected) * 100)}`,
+            unit: efficiency === null ? '' : '%',
+            icon: efficiency !== null && totalConsumption > totalExpected ? TrendingUp : TrendingDown,
+            color: efficiency === null ? 'text-slate-400' : totalConsumption > totalExpected ? 'text-red-400' : 'text-emerald-400',
+            sub: efficiency === null ? 'Sem meta informada' : totalConsumption > totalExpected ? 'Acima da meta' : 'Abaixo da meta',
           },
           {
             label: 'Status de Vazamento',
@@ -137,7 +171,7 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
             <h2 className="text-sm font-bold uppercase tracking-widest">Série Temporal — {selectedUnit.name}</h2>
             <div className="flex items-center gap-4 text-[10px] font-mono text-slate-500">
               <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-blue-400 inline-block" /> Consumo Real</span>
-              <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-emerald-400 inline-block border-dashed border-t" /> Esperado</span>
+              {hasExpected && <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 bg-emerald-400 inline-block border-dashed border-t" /> Meta</span>}
             </div>
           </div>
           <ResponsiveContainer width="100%" height={280}>
@@ -160,9 +194,14 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
                 labelStyle={{ color: '#94A3B8', fontSize: 10 }}
               />
               <Area type="monotone" dataKey="value" stroke="#3B82F6" fill="url(#colorValue)" strokeWidth={2} name="Consumo Real" />
-              <Area type="monotone" dataKey="expected" stroke="#10B981" fill="url(#colorExpected)" strokeWidth={2} strokeDasharray="4 4" name="Esperado" />
+              {hasExpected && <Area type="monotone" dataKey="expected" stroke="#10B981" fill="url(#colorExpected)" strokeWidth={2} strokeDasharray="4 4" name="Meta" />}
             </AreaChart>
           </ResponsiveContainer>
+          {lastSource && (
+            <p className="text-[10px] font-mono text-slate-500">
+              Fonte: {lastSource.fileName} · colunas "{lastSource.dateColumn}" e "{lastSource.valueColumn}" ({lastSource.originalUnit}, convertido para m³) · {lastSource.rowsUsed} linhas usadas, {lastSource.rowsSkipped} descartadas · importado em {new Date(lastSource.importedAt).toLocaleDateString('pt-BR')}
+            </p>
+          )}
         </GlassCard>
 
         {/* Alertas hídricos */}
@@ -189,7 +228,7 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
           )}
 
           {/* Water Positive gauge */}
-          <div className="pt-4 border-t border-white/5 space-y-3">
+          {waterPositiveScore !== null && <div className="pt-4 border-t border-white/5 space-y-3">
             <p className="text-[10px] font-mono text-slate-500 uppercase tracking-widest">Water Positive Index</p>
             <div className="h-2 bg-white/5 rounded-full overflow-hidden">
               <motion.div
@@ -204,7 +243,7 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
               <span className={waterPositiveScore >= 70 ? 'text-emerald-400' : 'text-amber-400'}>{waterPositiveScore}/100</span>
               <span>100 — Positivo</span>
             </div>
-          </div>
+          </div>}
         </GlassCard>
       </section>
 
@@ -220,10 +259,11 @@ export function HydricDashboard({ units }: HydricDashboardProps) {
               contentStyle={{ background: '#0F172A', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px' }}
             />
             <Bar dataKey="consumo" fill="#3B82F6" name="Consumo Real" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="esperado" fill="#10B981" name="Esperado" radius={[4, 4, 0, 0]} opacity={0.5} />
+            {hasExpected && <Bar dataKey="esperado" fill="#10B981" name="Meta" radius={[4, 4, 0, 0]} opacity={0.5} />}
           </BarChart>
         </ResponsiveContainer>
       </GlassCard>
+      {importModal}
     </div>
   );
 }
