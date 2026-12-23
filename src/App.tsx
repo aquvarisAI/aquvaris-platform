@@ -80,7 +80,14 @@ export default function App() {
           setAccessStatus(access?.status || 'pending');
         }
         if (access?.status === 'approved' || isAdminEmail(currentUser.email!)) {
-          const q = query(collection(db, 'units'), where('ownerId', '==', currentUser.uid));
+          // Admin vê todas as unidades; usuário com empresa vê as da empresa;
+          // sem empresa, só as que ele mesmo cadastrou.
+          const myTenant = access?.tenantId ?? null;
+          const q = isAdminEmail(currentUser.email!)
+            ? query(collection(db, 'units'))
+            : myTenant
+              ? query(collection(db, 'units'), where('tenantId', '==', myTenant))
+              : query(collection(db, 'units'), where('ownerId', '==', currentUser.uid));
           stopSnapshot = onSnapshot(q, (snapshot) => {
             const fetchedUnits = snapshot.docs.map(d => ({
               id: d.id,
@@ -338,7 +345,7 @@ export default function App() {
         />
       )}
       {isAddUnitOpen && (
-        <AddUnitForm onClose={() => setIsAddUnitOpen(false)} onSuccess={() => setIsAddUnitOpen(false)} />
+        <AddUnitForm tenantId={tenantId} onClose={() => setIsAddUnitOpen(false)} onSuccess={() => setIsAddUnitOpen(false)} />
       )}
       {isAdminPanelOpen && user && (
         <AdminPanel currentUser={user} onClose={() => setIsAdminPanelOpen(false)} />

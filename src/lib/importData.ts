@@ -131,3 +131,70 @@ export function guessColumns(headers: string[]) {
     expected: expected >= 0 ? expected : -1,
   };
 }
+
+// ── Resíduos ────────────────────────────────────────────────────────────────
+
+export interface ParsedWaste {
+  timestamp: string;
+  material: string;
+  quantity: number;
+  unit: string;
+  destination?: string;
+  document?: string;
+  sourceRow: number;
+}
+
+export interface WasteColumns {
+  date: number;
+  material: number;
+  quantity: number;
+  unit: number;          // -1 = usar a unidade fixa
+  destination: number;   // -1 = sem coluna
+  document: number;      // -1 = sem coluna
+}
+
+const cell = (v: unknown) => (v == null ? '' : String(v).trim());
+
+/** Normaliza nomes de material para agrupar "Madeira", "MADEIRA " e "madeira". */
+export function normalizeMaterial(s: string): string {
+  const t = s.trim().replace(/\s+/g, ' ');
+  return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : '';
+}
+
+export function buildWaste(table: RawTable, cols: WasteColumns, fixedUnit: string):
+  { points: ParsedWaste[]; skipped: { row: number; reason: string }[] } {
+  const points: ParsedWaste[] = [];
+  const skipped: { row: number; reason: string }[] = [];
+  table.rows.forEach((r, i) => {
+    const row = i + 2;
+    const date = parseDate(r[cols.date]);
+    const material = normalizeMaterial(cell(r[cols.material]));
+    const quantity = parseNumber(r[cols.quantity]);
+    const unit = cols.unit >= 0 ? cell(r[cols.unit]).toLowerCase() : fixedUnit;
+    if (!date) { skipped.push({ row, reason: 'data inválida ou vazia' }); return; }
+    if (!material) { skipped.push({ row, reason: 'material vazio' }); return; }
+    if (quantity === null) { skipped.push({ row, reason: 'quantidade não numérica ou vazia' }); return; }
+    if (!unit) { skipped.push({ row, reason: 'unidade de medida vazia' }); return; }
+    const p: ParsedWaste = { timestamp: date, material: material.slice(0, 80), quantity, unit: unit.slice(0, 12), sourceRow: row };
+    if (cols.destination >= 0 && cell(r[cols.destination])) p.destination = cell(r[cols.destination]).slice(0, 120);
+    if (cols.document >= 0 && cell(r[cols.document])) p.document = cell(r[cols.document]).slice(0, 80);
+    points.push(p);
+  });
+  points.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  return { points, skipped };
+}
+
+export function guessWasteColumns(headers: string[]): WasteColumns {
+  const find = (re: RegExp) => headers.findIndex(h => re.test(h.toLowerCase()));
+  const date = find(/data|date|dia|m[eê]s|per[ií]odo/);
+  const material = find(/material|res[ií]duo|tipo|classe|descri/);
+  const quantity = find(/quantidade|qtd|peso|massa|volume|kg|tonelada/);
+  return {
+    date: date >= 0 ? date : 0,
+    material: material >= 0 ? material : Math.min(1, headers.length - 1),
+    quantity: quantity >= 0 ? quantity : Math.min(2, headers.length - 1),
+    unit: find(/^unid|unidade|medida/),
+    destination: find(/destin|receptor|empresa destino|transportador/),
+    document: find(/mtr|cdf|documento|manifesto|nota/),
+  };
+}

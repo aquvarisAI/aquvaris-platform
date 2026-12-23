@@ -9,6 +9,8 @@ import { GOOGLE_MAPS_API_KEY } from '../lib/maps';
 
 interface AddUnitFormProps {
   onClose: () => void;
+  /** Empresa de quem cadastra; a unidade fica visível para todos dessa empresa. */
+  tenantId?: string | null;
   onSuccess: () => void;
 }
 
@@ -16,7 +18,7 @@ interface AddUnitFormProps {
 // A Geocoding API via URL (REST) não aceita chave restrita por site,
 // então passou a ser feita pelo SDK do navegador, que aceita.
 
-export function AddUnitForm({ onClose, onSuccess }: AddUnitFormProps) {
+export function AddUnitForm({ onClose, onSuccess, tenantId = null }: AddUnitFormProps) {
   const { isLoaded: mapsLoaded } = useJsApiLoader({ googleMapsApiKey: GOOGLE_MAPS_API_KEY });
   const [loading, setLoading] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
@@ -79,6 +81,7 @@ export function AddUnitForm({ onClose, onSuccess }: AddUnitFormProps) {
         currentScore: 100,
         risk: EnvironmentalRisk.LOW,
         ownerId: auth.currentUser.uid,
+        tenantId: tenantId ?? null,
         alerts: [],
         // Sem medições ainda: o histórico é preenchido quando houver dados reais.
         consumptionHistory: []

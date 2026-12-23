@@ -1,5 +1,6 @@
-// Versão 2 (dez/2026): vistorias só na própria unidade, campo anti-robô
-// no formulário e limite de tamanho no histórico importado.
+// Versão 3 (dez/2026): unidades por empresa (tenantId), admin vê tudo,
+// histórico de resíduos. Versão 2: vistorias só em unidade acessível,
+// campo anti-robô no formulário e limite de tamanho no histórico importado.
 // Base: regras publicadas no Firebase em 16/11/2026 + formulário (23/12/2026)
 // Projeto: gen-lang-client-0303955922
 // Banco:   ai-studio-d8274490-2405-4936-9322-cfc7a0ad7bb2
@@ -82,7 +83,21 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // ── Unidades: só aprovados, só as próprias ───────────
+    // ── Empresa (tenant) de quem está logado ─────────────
+    // Definida pela admin na aprovação; null para quem ainda não tem empresa.
+    function myTenant() {
+      return get(/databases/$(database)/documents/accessRequests/$(request.auth.uid)).data.get('tenantId', null);
+    }
+
+    // Quem pode ver/usar uma unidade: a admin, o dono, ou alguém aprovado da mesma empresa.
+    function canAccessUnit(data) {
+      return isAdmin() || (isApproved() && (
+        data.ownerId == request.auth.uid ||
+        (data.get('tenantId', null) != null && data.get('tenantId', null) == myTenant())
+      ));
+    }
+
+    // ── Unidades: por empresa (tenantId), ou do próprio dono ──
     match /units/{unitId} {
       function isValidUnit(data) {
         return data.name is string && data.name.size() <= 200 &&
@@ -90,31 +105,42 @@ service cloud.firestore {
                data.lat is number && data.lng is number &&
                data.currentScore is int && data.currentScore >= 0 && data.currentScore <= 100 &&
                data.risk in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
-               data.ownerId == request.auth.uid &&
-               // histórico importado: lista com no máximo 3.000 medições
+               data.ownerId is string &&
+               // históricos importados: listas com no máximo 3.000 registros
                (!('consumptionHistory' in data) || (data.consumptionHistory is list && data.consumptionHistory.size() <= 3000)) &&
+               (!('wasteHistory' in data) || (data.wasteHistory is list && data.wasteHistory.size() <= 3000)) &&
                (!('dataSources' in data) || (data.dataSources is list && data.dataSources.size() <= 200));
       }
-      allow create: if isApproved() && isValidUnit(request.resource.data);
-      allow get, list, delete: if isApproved() && resource.data.ownerId == request.auth.uid;
-      allow update: if isApproved()
-                    && resource.data.ownerId == request.auth.uid
-                    && isValidUnit(request.resource.data);
+      // Cria em nome próprio e sempre na própria empresa (ou sem empresa, se não tiver).
+      allow create: if isApproved()
+                    && isValidUnit(request.resource.data)
+                    && request.resource.data.ownerId == request.auth.uid
+                    && request.resource.data.get('tenantId', null) == myTenant();
+      allow get, list: if canAccessUnit(resource.data);
+      // Colegas da mesma empresa atualizam, mas ninguém muda dono nem empresa.
+      // A admin pode atribuir a empresa (migração de unidades antigas).
+      allow update: if isValidUnit(request.resource.data) && (
+        (isAdmin() && request.resource.data.ownerId == resource.data.ownerId) ||
+        (canAccessUnit(resource.data)
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.get('tenantId', null) == resource.data.get('tenantId', null))
+      );
+      allow delete: if isApproved() && resource.data.ownerId == request.auth.uid;
     }
 
     // ── Vistorias: imutáveis (nem editar, nem apagar) ────
     match /surveys/{surveyId} {
       allow create: if isApproved()
                     && isValidId(request.resource.data.unitId)
-                    // a unidade precisa existir e pertencer a quem cria a vistoria
+                    // a unidade precisa existir e ser acessível a quem cria a vistoria
                     && exists(/databases/$(database)/documents/units/$(request.resource.data.unitId))
-                    && get(/databases/$(database)/documents/units/$(request.resource.data.unitId)).data.ownerId == request.auth.uid
+                    && canAccessUnit(get(/databases/$(database)/documents/units/$(request.resource.data.unitId)).data)
                     && request.resource.data.inspectorId == request.auth.uid
                     && request.resource.data.timestamp is string;
-      allow read: if isApproved() && (
+      allow read: if isAdmin() || (isApproved() && (
         resource.data.inspectorId == request.auth.uid ||
-        get(/databases/$(database)/documents/units/$(resource.data.unitId)).data.ownerId == request.auth.uid
-      );
+        canAccessUnit(get(/databases/$(database)/documents/units/$(resource.data.unitId)).data)
+      ));
       allow update, delete: if false;
     }
 
