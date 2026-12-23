@@ -58,7 +58,7 @@ const STEPS = [
   },
 ];
 
-const EMPTY_FORM = { name: '', company: '', role: '', email: '', phone: '', segment: '', pain: '' };
+const EMPTY_FORM = { name: '', company: '', role: '', email: '', phone: '', segment: '', pain: '', website: '' };
 
 export function Landing() {
   const [form, setForm] = useState(EMPTY_FORM);
@@ -80,6 +80,7 @@ export function Landing() {
         segment: form.segment.slice(0, 60),
         pain: form.pain.trim().slice(0, 1500),
         source: 'site',
+        website: form.website, // campo anti-robô: as regras recusam se vier preenchido
         createdAt: serverTimestamp(),
       });
       setState('sent');
@@ -234,6 +235,10 @@ export function Landing() {
             </div>
           ) : (
             <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+              {/* Campo anti-robô: invisível para pessoas e leitores de tela. */}
+              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+                <label>Site<input tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} /></label>
+              </div>
               <label className="space-y-1.5 text-xs text-slate-400">Nome
                 <input required className={input} value={form.name} onChange={set('name')} autoComplete="name" />
               </label>
