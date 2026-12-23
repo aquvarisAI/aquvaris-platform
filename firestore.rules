@@ -1,4 +1,6 @@
-// Regras publicadas no Firebase em 16/11/2026
+// Versão 2 (dez/2026): vistorias só na própria unidade, campo anti-robô
+// no formulário e limite de tamanho no histórico importado.
+// Base: regras publicadas no Firebase em 16/11/2026 + formulário (23/12/2026)
 // Projeto: gen-lang-client-0303955922
 // Banco:   ai-studio-d8274490-2405-4936-9322-cfc7a0ad7bb2
 // Este arquivo é a cópia de referência — mudou aqui, publique no console (ou via firebase CLI).
@@ -32,7 +34,7 @@ service cloud.firestore {
     // Qualquer visitante cria; só a admin lê. Ninguém edita ou apaga pelo app.
     match /contactRequests/{requestId} {
       allow create: if request.resource.data.keys().hasOnly(
-                         ['name','company','role','email','phone','segment','pain','source','createdAt'])
+                         ['name','company','role','email','phone','segment','pain','source','createdAt','website'])
                     && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
                     && request.resource.data.company is string && request.resource.data.company.size() > 0 && request.resource.data.company.size() <= 160
                     && request.resource.data.email is string && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') && request.resource.data.email.size() <= 160
@@ -41,7 +43,9 @@ service cloud.firestore {
                     && request.resource.data.segment is string && request.resource.data.segment.size() <= 60
                     && request.resource.data.pain is string && request.resource.data.pain.size() <= 1500
                     && request.resource.data.source == 'site'
-                    && request.resource.data.createdAt == request.time;
+                    && request.resource.data.createdAt == request.time
+                    // campo invisível no site: pessoa deixa vazio, robô costuma preencher
+                    && request.resource.data.get('website', '') == '';
       allow read: if isAdmin();
       allow update, delete: if false;
     }
@@ -86,7 +90,10 @@ service cloud.firestore {
                data.lat is number && data.lng is number &&
                data.currentScore is int && data.currentScore >= 0 && data.currentScore <= 100 &&
                data.risk in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
-               data.ownerId == request.auth.uid;
+               data.ownerId == request.auth.uid &&
+               // histórico importado: lista com no máximo 3.000 medições
+               (!('consumptionHistory' in data) || (data.consumptionHistory is list && data.consumptionHistory.size() <= 3000)) &&
+               (!('dataSources' in data) || (data.dataSources is list && data.dataSources.size() <= 200));
       }
       allow create: if isApproved() && isValidUnit(request.resource.data);
       allow get, list, delete: if isApproved() && resource.data.ownerId == request.auth.uid;
@@ -99,6 +106,9 @@ service cloud.firestore {
     match /surveys/{surveyId} {
       allow create: if isApproved()
                     && isValidId(request.resource.data.unitId)
+                    // a unidade precisa existir e pertencer a quem cria a vistoria
+                    && exists(/databases/$(database)/documents/units/$(request.resource.data.unitId))
+                    && get(/databases/$(database)/documents/units/$(request.resource.data.unitId)).data.ownerId == request.auth.uid
                     && request.resource.data.inspectorId == request.auth.uid
                     && request.resource.data.timestamp is string;
       allow read: if isApproved() && (
