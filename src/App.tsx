@@ -56,6 +56,40 @@ export default function App() {
   const [tenantId, setTenantId]                       = useState<string | null>(null);
   const [userRole, setUserRole]                       = useState<UserRole | null>(null);
   const [isAdminPanelOpen, setIsAdminPanelOpen]       = useState(false);
+  const [pendingAccess, setPendingAccess]             = useState(0);
+  const [newContacts, setNewContacts]                 = useState(0);
+  const [contactsSeenAt, setContactsSeenAt]           = useState<string>(() => {
+    try { return localStorage.getItem('aq_contacts_seen') ?? ''; } catch { return ''; }
+  });
+
+  // Admin: acompanha em tempo real os pedidos de acesso pendentes e os pedidos
+  // de diagnóstico do site que chegaram desde a última vez que o painel foi aberto.
+  useEffect(() => {
+    if (accessStatus !== 'admin') { setPendingAccess(0); setNewContacts(0); return; }
+    const stopAccess = onSnapshot(
+      query(collection(db, 'accessRequests'), where('status', '==', 'pending')),
+      snap => setPendingAccess(snap.size),
+      err => console.error('[Aquvaris] Pedidos de acesso:', err),
+    );
+    const stopContacts = onSnapshot(
+      collection(db, 'contactRequests'),
+      snap => setNewContacts(snap.docs.filter(d => {
+        const c = d.data().createdAt;
+        const iso = c?.toDate ? c.toDate().toISOString() : String(c ?? '');
+        return !contactsSeenAt || iso > contactsSeenAt;
+      }).length),
+      err => console.error('[Aquvaris] Pedidos de diagnóstico:', err),
+    );
+    return () => { stopAccess(); stopContacts(); };
+  }, [accessStatus, contactsSeenAt]);
+
+  const openAdminPanel = () => {
+    setIsAdminPanelOpen(true);
+    const now = new Date().toISOString();
+    setContactsSeenAt(now);
+    try { localStorage.setItem('aq_contacts_seen', now); } catch { /* sem armazenamento: o aviso volta ao recarregar */ }
+  };
+  const adminAlerts = pendingAccess + newContacts;
 
   useEffect(() => {
     testFirestoreConnection();
@@ -208,11 +242,18 @@ export default function App() {
                   </div>
                   {accessStatus === 'admin' && (
                     <button
-                      onClick={() => setIsAdminPanelOpen(true)}
-                      className="w-10 h-10 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center hover:bg-emerald-500/10 hover:text-emerald-400 transition-all text-sm"
-                      title="Painel Admin"
+                      onClick={openAdminPanel}
+                      className={`relative h-10 px-3 rounded-lg border flex items-center gap-2 transition-all text-xs font-semibold ${adminAlerts > 0 ? 'bg-amber-500/10 border-amber-500/40 text-amber-300 hover:bg-amber-500/20' : 'bg-white/5 border-white/10 hover:bg-emerald-500/10 hover:text-emerald-400'}`}
+                      title="Painel Admin: pedidos de acesso e de diagnóstico"
+                      aria-label={adminAlerts > 0 ? `Painel Admin, ${adminAlerts} pendentes` : 'Painel Admin'}
                     >
-                      ⚙
+                      <Settings size={16} aria-hidden="true" />
+                      <span className="hidden md:inline">Admin</span>
+                      {adminAlerts > 0 && (
+                        <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                          {adminAlerts}
+                        </span>
+                      )}
                     </button>
                   )}
                   <button
@@ -234,6 +275,19 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {accessStatus === 'admin' && adminAlerts > 0 && !isAdminPanelOpen && (
+          <div role="status" className="mx-4 lg:mx-8 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+            <span>
+              {pendingAccess > 0 && <><strong>{pendingAccess}</strong> {pendingAccess === 1 ? 'pedido de acesso aguarda' : 'pedidos de acesso aguardam'} aprovação</>}
+              {pendingAccess > 0 && newContacts > 0 && ' · '}
+              {newContacts > 0 && <><strong>{newContacts}</strong> {newContacts === 1 ? 'novo pedido de diagnóstico' : 'novos pedidos de diagnóstico'} pelo site</>}
+            </span>
+            <button onClick={openAdminPanel} className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-[#1a1206] hover:bg-amber-300">
+              Abrir painel admin
+            </button>
+          </div>
+        )}
 
         {activeTab === 'dashboard' && (
           <div className="flex-1 overflow-auto p-4 lg:p-8 space-y-6 lg:space-y-8 scrollbar-hide">
