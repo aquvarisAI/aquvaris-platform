@@ -39,6 +39,8 @@ export function AdminPanel({ currentUser, onClose }: Props) {
   const [filter, setFilter]     = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
   const [acting, setActing]     = useState<string | null>(null);
   const [contacts, setContacts] = useState<ContactRequest[]>([]);
+  const [companyFor, setCompanyFor] = useState<Record<string, string>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -55,11 +57,30 @@ export function AdminPanel({ currentUser, onClose }: Props) {
 
   useEffect(() => { load(); }, []);
 
+  // Empresas já usadas, para aprovar colegas na mesma empresa.
+  const companies = Array.from(new Map(
+    requests.filter(r => r.tenantId && r.companyName).map(r => [r.tenantId!, r.companyName!])
+  ).entries());
+
+  const slug = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+
   const handleApprove = async (uid: string, role: UserRole = 'company', plan: PlanType = 'starter') => {
-    setActing(uid);
-    await approveUser(uid, role, plan, currentUser.email!);
-    await load();
-    setActing(null);
+    const company = (companyFor[uid] ?? '').trim();
+    if (!company) { setActionError('Informe a empresa antes de aprovar.'); return; }
+    const existing = companies.find(([, name]) => name.toLowerCase() === company.toLowerCase());
+    const tenant = existing ? existing[0] : slug(company);
+    if (!tenant) { setActionError('Nome de empresa inválido.'); return; }
+    setActing(uid); setActionError(null);
+    try {
+      await approveUser(uid, role, plan, currentUser.email!, undefined, tenant, existing ? existing[1] : company);
+      await load();
+    } catch (err) {
+      console.error('[Aquvaris] Aprovação falhou:', err);
+      setActionError('Não foi possível aprovar. Tente de novo.');
+    } finally {
+      setActing(null);
+    }
   };
 
   const handleReject = async (uid: string) => {
@@ -97,6 +118,11 @@ export function AdminPanel({ currentUser, onClose }: Props) {
             </div>
           ))}
         </div>
+
+        <datalist id="aquvaris-companies">
+          {companies.map(([id, name]) => <option key={id} value={name} />)}
+        </datalist>
+        {actionError && <p className="px-4 pt-3 text-sm text-red-300" role="alert">{actionError}</p>}
 
         {/* Filtros */}
         <div className="flex gap-2 p-4 border-b border-white/5">
@@ -141,6 +167,21 @@ export function AdminPanel({ currentUser, onClose }: Props) {
               </div>
 
               {/* Ações — só para pendentes */}
+              {req.status === 'approved' && req.companyName && (
+                <p className="mt-2 text-xs font-mono text-slate-400">Empresa: {req.companyName}</p>
+              )}
+              {req.status === 'pending' && (
+                <label className="mt-4 block space-y-1 text-[10px] font-mono uppercase tracking-widest text-slate-500">
+                  Empresa (quem for da mesma empresa vê as mesmas unidades)
+                  <input
+                    list="aquvaris-companies"
+                    value={companyFor[req.uid] ?? ''}
+                    onChange={e => setCompanyFor({ ...companyFor, [req.uid]: e.target.value })}
+                    placeholder="Ex.: SLM"
+                    className="w-full rounded-lg bg-white/5 border border-white/10 px-3 py-2 text-sm normal-case tracking-normal text-white"
+                  />
+                </label>
+              )}
               {req.status === 'pending' && (
                 <div className="flex gap-2 mt-4 pt-3 border-t border-white/5">
                   <button

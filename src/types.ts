@@ -28,8 +28,19 @@ export interface ConsumptionData {
 }
 
 /** Registro de cada arquivo importado: de onde veio cada número. */
+/** Registro de resíduo importado de planilha, ligado à linha de origem. */
+export interface WasteRecord {
+  timestamp: string;     // AAAA-MM-DD
+  material: string;      // ex.: Madeira, PVC, Entulho
+  quantity: number;
+  unit: string;          // como veio no arquivo: kg, t, m³, un...
+  destination?: string;
+  document?: string;     // MTR, CDF ou nota
+  sourceRow: number;
+}
+
 export interface DataSource {
-  kind: 'agua';
+  kind: 'agua' | 'residuos';
   fileName: string;
   importedAt: string;
   rowsUsed: number;
@@ -49,7 +60,10 @@ export interface UnitIntelligence {
   currentScore: number; // 0-100
   risk: EnvironmentalRisk;
   consumptionHistory: ConsumptionData[];
+  wasteHistory?: WasteRecord[];
   dataSources?: DataSource[];
+  /** Empresa dona da unidade (todos os usuários dela veem a unidade). */
+  tenantId?: string | null;
   alerts: Array<{
     type: AlertType;
     message: string;
