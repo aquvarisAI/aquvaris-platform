@@ -25,7 +25,7 @@ export function Sidebar({ onAddUnit, activeTab, onTabChange, isAdmin = false }: 
   const menuItems = [
     { id: 'dashboard', icon: LayoutDashboard, label: 'Geral', mobileLabel: 'Home' },
     { id: 'surveys', icon: ClipboardCheck, label: 'Vistorias', mobileLabel: 'Vistorias' },
-    { id: 'units', icon: Building2, label: 'Empresas', mobileLabel: 'Unidades' },
+    { id: 'units', icon: Building2, label: 'Unidades', mobileLabel: 'Unidades' },
     { id: 'diagnostics', icon: BrainCircuit, Users, label: 'IA', mobileLabel: 'IA' },
     ...(isAdmin ? [{ id: 'crm', icon: Users, label: 'CRM (interno)', mobileLabel: 'CRM' }] : []),
   ];

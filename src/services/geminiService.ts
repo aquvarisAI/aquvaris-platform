@@ -12,6 +12,7 @@
 import { EnvironmentalRisk, TechnicalSurvey, UnitIntelligence } from "../types";
 import { auth } from "../lib/firebase";
 import { summarizeUnit } from "../lib/unitSummary";
+import { riskFromScore } from "../lib/evaluation";
 
 // ─── Chamadas ao Gemini ───────────────────────────────────────────────────────
 // A chave do Gemini NÃO fica mais no navegador. Todas as chamadas passam pela
@@ -204,11 +205,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
   );
 
   // ── Classificação de Risco ────────────────────────────────────────────────
-  let riskLevel: EnvironmentalRisk;
-  if (total >= 80) riskLevel = EnvironmentalRisk.LOW;
-  else if (total >= 60) riskLevel = EnvironmentalRisk.MEDIUM;
-  else if (total >= 40) riskLevel = EnvironmentalRisk.HIGH;
-  else riskLevel = EnvironmentalRisk.CRITICAL;
+  const riskLevel = riskFromScore(total);
 
   return {
     total,

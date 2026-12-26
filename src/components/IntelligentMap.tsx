@@ -5,6 +5,7 @@ import { MapPin, Building2, Activity, AlertTriangle, ShieldCheck, Shield, Shield
 import { motion, AnimatePresence } from 'motion/react';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
+import { averageScore, countRisk, evaluationOf, NOT_EVALUATED, riskOf } from '../lib/evaluation';
 
 interface IntelligentMapProps {
   units: UnitIntelligence[];
@@ -54,6 +55,10 @@ const RISK_CONFIG: Record<EnvironmentalRisk, {
 };
 
 
+const configOf = (unit: UnitIntelligence) => {
+  const risk = riskOf(unit);
+  return risk ? RISK_CONFIG[risk] : NOT_EVALUATED;
+};
 
 const MAP_STYLE = [
   { elementType: 'geometry', stylers: [{ color: '#0a1628' }] },
@@ -81,14 +86,14 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
 
   const filteredUnits = filterRisk === 'all'
     ? units
-    : units.filter(u => u.risk === filterRisk);
+    : units.filter(u => riskOf(u) === filterRisk);
 
   const counts = {
     all: units.length,
-    [EnvironmentalRisk.LOW]: units.filter(u => u.risk === EnvironmentalRisk.LOW).length,
-    [EnvironmentalRisk.MEDIUM]: units.filter(u => u.risk === EnvironmentalRisk.MEDIUM).length,
-    [EnvironmentalRisk.HIGH]: units.filter(u => u.risk === EnvironmentalRisk.HIGH).length,
-    [EnvironmentalRisk.CRITICAL]: units.filter(u => u.risk === EnvironmentalRisk.CRITICAL).length,
+    [EnvironmentalRisk.LOW]: countRisk(units, EnvironmentalRisk.LOW),
+    [EnvironmentalRisk.MEDIUM]: countRisk(units, EnvironmentalRisk.MEDIUM),
+    [EnvironmentalRisk.HIGH]: countRisk(units, EnvironmentalRisk.HIGH),
+    [EnvironmentalRisk.CRITICAL]: countRisk(units, EnvironmentalRisk.CRITICAL),
   };
 
   return (
@@ -97,7 +102,7 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
       <div className="px-8 py-5 border-b border-white/5 flex items-center justify-between shrink-0">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Mapa Inteligente</h1>
-          <p className="text-xs text-slate-400 mt-0.5">Monitoramento geoespacial em tempo real — {units.length} unidades mapeadas</p>
+          <p className="text-xs text-slate-400 mt-0.5">{units.length} {units.length === 1 ? 'unidade cadastrada' : 'unidades cadastradas'}</p>
         </div>
 
         {/* Filtros de risco */}
@@ -147,7 +152,7 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
               className="w-full h-full"
             >
               {filteredUnits.map((unit) => {
-                const cfg = RISK_CONFIG[unit.risk];
+                const cfg = configOf(unit);
                 return (
                   <AdvancedMarker
                     key={unit.id}
@@ -188,11 +193,11 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
                       </div>
                       <p className="text-[10px] text-slate-500 font-mono">{selectedUnit.address}</p>
                       <div className="flex items-center justify-between">
-                        <span className={cn('text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded border', RISK_CONFIG[selectedUnit.risk].bg, RISK_CONFIG[selectedUnit.risk].border, RISK_CONFIG[selectedUnit.risk].color)}>
-                          {RISK_CONFIG[selectedUnit.risk].label}
+                        <span className={cn('text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded border', configOf(selectedUnit).bg, configOf(selectedUnit).border, configOf(selectedUnit).color)}>
+                          {configOf(selectedUnit).label}
                         </span>
-                        <span className={cn('text-lg font-bold font-mono', RISK_CONFIG[selectedUnit.risk].color)}>
-                          {selectedUnit.currentScore}<span className="text-xs text-slate-500">/100</span>
+                        <span className={cn('text-lg font-bold font-mono', configOf(selectedUnit).color)}>
+                          {evaluationOf(selectedUnit)?.score ?? '—'}<span className="text-xs text-slate-500">/100</span>
                         </span>
                       </div>
                       {selectedUnit.alerts.length > 0 && (
@@ -220,6 +225,10 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
                 <span className="text-[10px] font-mono text-slate-400">{RISK_CONFIG[risk].label}</span>
               </div>
             ))}
+            <div className="flex items-center gap-2">
+              <div className="w-3 h-3 rounded-full" style={{ backgroundColor: NOT_EVALUATED.pin }} />
+              <span className="text-[10px] font-mono text-slate-400">{NOT_EVALUATED.label}</span>
+            </div>
           </div>
         </div>
 
@@ -233,7 +242,7 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
 
           <div className="flex-1 overflow-y-auto scrollbar-hide">
             {filteredUnits.map((unit) => {
-              const cfg = RISK_CONFIG[unit.risk];
+              const cfg = configOf(unit);
               const isSelected = selectedUnit?.id === unit.id;
               return (
                 <button
@@ -258,7 +267,7 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
                         {cfg.label}
                       </span>
                       <span className={cn('text-[10px] font-mono font-bold', cfg.color)}>
-                        {unit.currentScore}/100
+                        {evaluationOf(unit)?.score ?? '—'}/100
                       </span>
                       {unit.alerts.length > 0 && (
                         <span className="text-[9px] text-amber-400 font-mono">⚠ {unit.alerts.length}</span>
@@ -277,7 +286,7 @@ export function IntelligentMap({ units, onSelectUnit }: IntelligentMapProps) {
               <div className="bg-white/5 rounded-lg p-3">
                 <p className="text-[9px] font-mono text-slate-500 uppercase">Score Médio</p>
                 <p className="text-lg font-bold text-emerald-400 font-mono mt-0.5">
-                  {Math.round(units.reduce((acc, u) => acc + u.currentScore, 0) / (units.length || 1))}
+                  {averageScore(units) ?? '—'}
                 </p>
               </div>
               <div className="bg-white/5 rounded-lg p-3">

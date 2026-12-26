@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
+import { evaluationOf } from '../lib/evaluation';
 
 interface ReportsDashboardProps {
   units: UnitIntelligence[];
@@ -26,6 +27,9 @@ const REPORTS = [
   { title: 'Auditoria de Conformidade', type: 'Legal', date: '20 Abr 2026', status: 'ready', size: '5.2 MB' },
 ];
 
+const RISK_BAR: Record<EnvironmentalRisk, string> = { LOW: 'bg-emerald-500', MEDIUM: 'bg-amber-500', HIGH: 'bg-orange-500', CRITICAL: 'bg-red-500' };
+const RISK_TEXT: Record<EnvironmentalRisk, string> = { LOW: 'text-emerald-400', MEDIUM: 'text-amber-400', HIGH: 'text-orange-400', CRITICAL: 'text-red-400' };
+
 const ESG_SCORES = [
   { label: 'Carbon Score', value: 72, icon: Zap, color: '#10B981' },
   { label: 'Water Score', value: 85, icon: Droplets, color: '#3B82F6' },
@@ -39,7 +43,9 @@ import { DemoNotice } from './ui/DemoNotice';
 export function ReportsDashboard({ units }: ReportsDashboardProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'certifications' | 'reports'>('overview');
 
-  const avgScore = Math.round(units.reduce((acc, u) => acc + u.currentScore, 0) / (units.length || 1));
+  const ranking = units
+    .flatMap((unit) => { const e = evaluationOf(unit); return e ? [{ unit, ...e }] : []; })
+    .sort((a, b) => b.score - a.score);
   const esgOverall = Math.round(ESG_SCORES.reduce((acc, s) => acc + s.value, 0) / ESG_SCORES.length);
 
   return (
@@ -118,21 +124,17 @@ export function ReportsDashboard({ units }: ReportsDashboardProps) {
           <GlassCard className="space-y-4">
             <h2 className="text-sm font-bold uppercase tracking-widest">Ranking de Unidades</h2>
             <div className="space-y-2">
-              {[...units].sort((a, b) => b.currentScore - a.currentScore).map((unit, i) => (
+              {ranking.length === 0 && <p className="text-sm text-slate-400">Nenhuma unidade avaliada ainda. Faça uma vistoria completa para ela entrar no ranking.</p>}
+              {ranking.map(({ unit, score, risk }, i) => (
                 <div key={unit.id} className="flex items-center gap-4 p-4 bg-white/[0.02] rounded-xl border border-white/5">
                   <span className="text-lg font-bold font-mono text-slate-600 w-6">#{i + 1}</span>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-bold text-white uppercase truncate">{unit.name}</p>
                     <div className="h-1.5 bg-white/5 rounded-full mt-2 overflow-hidden">
-                      <div
-                        className={cn('h-full rounded-full', unit.currentScore >= 70 ? 'bg-emerald-500' : unit.currentScore >= 50 ? 'bg-amber-500' : 'bg-red-500')}
-                        style={{ width: `${unit.currentScore}%` }}
-                      />
+                      <div className={cn('h-full rounded-full', RISK_BAR[risk])} style={{ width: `${score}%` }} />
                     </div>
                   </div>
-                  <p className={cn('text-xl font-bold font-mono shrink-0', unit.currentScore >= 70 ? 'text-emerald-400' : unit.currentScore >= 50 ? 'text-amber-400' : 'text-red-400')}>
-                    {unit.currentScore}
-                  </p>
+                  <p className={cn('text-xl font-bold font-mono shrink-0', RISK_TEXT[risk])}>{score}</p>
                 </div>
               ))}
             </div>

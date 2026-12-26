@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
+import { evaluationOf, NOT_EVALUATED, riskOf } from '../lib/evaluation';
 import { fetchLatestSurvey } from '../lib/surveys';
 import { describeBasis } from '../lib/unitSummary';
 import { analyzeUnit, type AnalysisPreset } from '../services/geminiService';
@@ -87,10 +88,10 @@ export function AIDashboard({ units, onStartSurvey }: AIDashboardProps) {
                       : 'bg-white/5 border-white/5 hover:border-white/20'
                   )}
                 >
-                  <div className={cn('w-2 h-2 rounded-full shrink-0', RISK_COLOR[unit.risk].replace('text-', 'bg-'))} />
+                  <div className={cn('w-2 h-2 rounded-full shrink-0', riskOf(unit) ? RISK_COLOR[riskOf(unit)!].replace('text-', 'bg-') : 'bg-slate-400')} />
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-white truncate">{unit.name}</p>
-                    <p className={cn('text-[10px] font-mono', RISK_COLOR[unit.risk])}>{unit.currentScore}/100</p>
+                    <p className={cn('text-[10px] font-mono', riskOf(unit) ? RISK_COLOR[riskOf(unit)!] : NOT_EVALUATED.color)}>{evaluationOf(unit) ? `${evaluationOf(unit)!.score}/100` : NOT_EVALUATED.label}</p>
                   </div>
                   {selectedUnit?.id === unit.id && <CheckCircle2 size={14} className="text-emerald-400 shrink-0 ml-auto" />}
                 </button>
