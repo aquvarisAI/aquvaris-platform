@@ -58,7 +58,31 @@ const STEPS = [
   },
 ];
 
-const EMPTY_FORM = { name: '', company: '', role: '', email: '', phone: '', segment: '', pain: '', website: '' };
+/** O texto escolhido é o que aparece no painel de pedidos. As regras do banco aceitam até 60 caracteres. */
+export const OTHER_SEGMENT = 'outro';
+export const SEGMENT_OPTIONS = [
+  { group: 'Indústria', items: [
+    'Alimentos e bebidas', 'Tabaco', 'Química, petroquímica e plásticos', 'Borracha e pneus', 'Metalurgia e siderurgia',
+    'Máquinas, veículos e equipamentos', 'Papel, celulose e madeira', 'Couro e calçados', 'Têxtil e confecção',
+    'Farmacêutica e cosméticos', 'Cimento, cerâmica e vidro', 'Mineração', 'Outra indústria',
+  ] },
+  { group: 'Campo', items: ['Agricultura e pecuária', 'Cooperativa agroindustrial', 'Frigorífico e proteína animal', 'Silvicultura'] },
+  { group: 'Infraestrutura', items: [
+    'Água, esgoto e saneamento', 'Coleta, tratamento e destino de resíduos', 'Reciclagem e logística reversa', 'Energia',
+    'Construção civil e incorporação', 'Transporte, logística e frota', 'Portos, aeroportos e rodovias',
+  ] },
+  { group: 'Serviços e comércio', items: [
+    'Manutenção predial e facilities', 'Saúde: hospitais, clínicas e laboratórios', 'Educação: escolas e universidades',
+    'Hotéis, restaurantes e eventos', 'Supermercados e varejo', 'Postos de combustível', 'Shoppings, condomínios e administradoras',
+    'Tecnologia',
+  ] },
+  { group: 'Setor público e parceiros', items: [
+    'Prefeitura ou órgão público', 'Consultoria ou engenharia ambiental', 'Bancos, seguros e investimentos',
+    'Associação, sindicato ou entidade setorial', 'ONG ou instituto', 'Pesquisa e inovação',
+  ] },
+];
+
+const EMPTY_FORM = { name: '', company: '', role: '', email: '', phone: '', segment: '', otherSegment: '', pain: '', website: '' };
 
 export function Landing() {
   const [form, setForm] = useState(EMPTY_FORM);
@@ -77,7 +101,7 @@ export function Landing() {
         role: form.role.trim().slice(0, 120),
         email: form.email.trim().slice(0, 160),
         phone: form.phone.trim().slice(0, 40),
-        segment: form.segment.slice(0, 60),
+        segment: (form.segment === OTHER_SEGMENT ? `Outro: ${form.otherSegment.trim()}` : form.segment).slice(0, 60),
         pain: form.pain.trim().slice(0, 1500),
         source: 'site',
         website: form.website, // campo anti-robô: as regras recusam se vier preenchido
@@ -257,12 +281,19 @@ export function Landing() {
               <label className="space-y-1.5 text-xs text-slate-400">Segmento
                 <select className={input} value={form.segment} onChange={set('segment')}>
                   <option value="">Escolha</option>
-                  <option value="industria">Indústria</option>
-                  <option value="servicos">Serviços com muitas unidades</option>
-                  <option value="consultoria">Consultoria ambiental</option>
-                  <option value="outro">Outro</option>
+                  {SEGMENT_OPTIONS.map(({ group, items }) => (
+                    <optgroup key={group} label={group}>
+                      {items.map((item) => <option key={item} value={item}>{item}</option>)}
+                    </optgroup>
+                  ))}
+                  <option value={OTHER_SEGMENT}>Outro segmento</option>
                 </select>
               </label>
+              {form.segment === OTHER_SEGMENT && (
+                <label className="space-y-1.5 text-xs text-slate-400 sm:col-span-2">Qual segmento?
+                  <input className={input} required maxLength={50} value={form.otherSegment} onChange={set('otherSegment')} />
+                </label>
+              )}
               <label className="space-y-1.5 text-xs text-slate-400 sm:col-span-2">Qual dado ambiental mais preocupa hoje?
                 <textarea rows={4} className={input} value={form.pain} onChange={set('pain')} />
               </label>

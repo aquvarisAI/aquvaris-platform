@@ -64,3 +64,10 @@ body {
   font-size: 10px;
   font-family: var(--font-mono);
 }
+
+/* Listas suspensas: o navegador abre o menu em fundo branco; sem isto o texto branco some. */
+select option,
+select optgroup {
+  background-color: #0B1118;
+  color: #F8FAFC;
+}
