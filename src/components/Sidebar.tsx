@@ -17,7 +17,7 @@ interface SidebarProps {
   onAddUnit: () => void;
   activeTab: string;
   onTabChange: (tab: string) => void;
-  /** Abas internas da Aquvaris (CRM) só aparecem para a administradora. */
+  /** Abas internas da Aquvaris (CRM e Relatórios de exemplo) só aparecem para a administradora. */
   isAdmin?: boolean;
 }
 
@@ -35,7 +35,8 @@ export function Sidebar({ onAddUnit, activeTab, onTabChange, isAdmin = false }: 
     { id: 'hydric', icon: Droplets, label: 'Consumo Hídrico' },
     { id: 'waste', icon: Trash2, label: 'Resíduos' },
     { id: 'risks', icon: AlertTriangle, label: 'Riscos' },
-    { id: 'reports', icon: FileText, label: 'Relatórios' },
+    // Só tem exemplos por enquanto: clientes não veem até haver dados reais.
+    ...(isAdmin ? [{ id: 'reports', icon: FileText, label: 'Relatórios (exemplo)' }] : []),
   ];
 
   return (
