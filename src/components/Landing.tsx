@@ -5,6 +5,7 @@ import {
   FileSpreadsheet, ClipboardCheck, Lock, Map as MapIcon, Loader2,
 } from 'lucide-react';
 import { db, loginWithGoogle } from '../lib/firebase';
+import { loginErrorMessage } from '../lib/loginError';
 
 // Página pública: o que um visitante vê antes de entrar na plataforma.
 // Regra de conteúdo: só o que já existe aparece como "Hoje"; o resto é "Em desenvolvimento".
@@ -88,8 +89,24 @@ export function Landing() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
   const set = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [k]: e.target.value });
+
+  // O login abre uma janela do Google. Se ela não abrir ou for recusada, a página diz o motivo.
+  const login = async () => {
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      setLoginError(loginErrorMessage((err as { code?: string })?.code));
+    } finally {
+      setLoggingIn(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,13 +149,16 @@ export function Landing() {
             <a href="#como-funciona" className="hidden sm:inline text-sm text-slate-300 hover:text-white">Como funciona</a>
             <a href="#diagnostico" className="hidden sm:inline text-sm text-slate-300 hover:text-white">Diagnóstico</a>
             <button
-              onClick={() => loginWithGoogle()}
+              onClick={login} disabled={loggingIn}
               className="rounded-lg border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/5"
             >
-              Entrar
+              {loggingIn ? 'Entrando…' : 'Entrar'}
             </button>
           </nav>
         </div>
+        {loginError && (
+          <p role="alert" className="border-t border-amber-500/30 bg-amber-500/10 px-6 py-3 text-center text-sm text-amber-100">{loginError}</p>
+        )}
       </header>
 
       {/* Hero */}
@@ -155,8 +175,8 @@ export function Landing() {
           <a href="#diagnostico" className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-3 font-semibold text-[#04140D] hover:bg-emerald-400">
             Agendar diagnóstico de 30 min <ArrowRight size={18} aria-hidden="true" />
           </a>
-          <button onClick={() => loginWithGoogle()} className="rounded-lg border border-white/15 px-5 py-3 font-semibold hover:bg-white/5">
-            Já sou cliente
+          <button onClick={login} disabled={loggingIn} className="rounded-lg border border-white/15 px-5 py-3 font-semibold hover:bg-white/5">
+            {loggingIn ? 'Entrando…' : 'Já sou cliente'}
           </button>
         </div>
       </section>
