@@ -77,15 +77,15 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
       {/* Header */}
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Empresas Monitoradas</h1>
-          <p className="text-sm text-slate-400">Gestão territorial e inteligência ambiental</p>
+          <h1 className="text-2xl font-bold tracking-tight">Unidades</h1>
+          <p className="text-sm text-slate-400">Unidades cadastradas da sua empresa</p>
         </div>
         <button
           onClick={onAddUnit}
           className="flex items-center gap-3 bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-3 rounded-xl text-xs font-bold uppercase tracking-widest transition-all shadow-lg shadow-emerald-500/20 active:scale-95"
         >
           <Plus size={16} />
-          Nova Empresa
+          Nova unidade
         </button>
       </header>
 
@@ -116,7 +116,7 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
           <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-emerald-400 transition-colors" />
           <input
             type="text"
-            placeholder="Pesquisar empresa..."
+            placeholder="Pesquisar unidade..."
             className="w-full pl-12 pr-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm focus:ring-1 focus:ring-emerald-500/50 outline-none transition-all placeholder:text-gray-600"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -147,7 +147,7 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
       <section className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <p className="text-[10px] font-mono text-slate-500 uppercase tracking-widest">
-            {filtered.length} empresa{filtered.length !== 1 ? 's' : ''} encontrada{filtered.length !== 1 ? 's' : ''}
+            {filtered.length} unidade{filtered.length !== 1 ? 's' : ''} encontrada{filtered.length !== 1 ? 's' : ''}
           </p>
         </div>
 
@@ -159,12 +159,12 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
               className="flex flex-col items-center justify-center py-20 gap-4 text-slate-600"
             >
               <Building2 size={40} />
-              <p className="text-xs font-mono uppercase tracking-widest">Nenhuma empresa encontrada</p>
+              <p className="text-xs font-mono uppercase tracking-widest">Nenhuma unidade encontrada</p>
               <button
                 onClick={onAddUnit}
                 className="text-emerald-400 text-xs font-mono hover:underline uppercase tracking-widest"
               >
-                + Cadastrar nova empresa
+                + Cadastrar nova unidade
               </button>
             </motion.div>
           ) : (

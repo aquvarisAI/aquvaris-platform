@@ -1,146 +1,93 @@
-import { useState } from "react";
-import {
-  GoogleMap,
-  MarkerF,
-  InfoWindowF,
-  useJsApiLoader,
-} from "@react-google-maps/api";
-import { GOOGLE_MAPS_API_KEY } from "../lib/maps";
+import { useEffect, useState } from 'react';
+import { GoogleMap, InfoWindowF, MarkerF, useJsApiLoader } from '@react-google-maps/api';
+import { GOOGLE_MAPS_API_KEY } from '../lib/maps';
+import { evaluationOf, NOT_EVALUATED } from '../lib/evaluation';
+import { EnvironmentalRisk, type UnitIntelligence } from '../types';
+import { GlassCard } from './ui/GlassCard';
 
-import { GlassCard } from "./ui/GlassCard";
-
-type RiskLevel = "normal" | "attention" | "critical";
-
-interface Unit {
-  id: number;
-  name: string;
-  address: string;
-  lat: number;
-  lng: number;
-  risk: RiskLevel;
-}
-
-const units: Unit[] = [
-  {
-    id: 1,
-    name: "Empresa Verde",
-    address: "Centro - Santa Cruz do Sul",
-    lat: -29.7175,
-    lng: -52.4258,
-    risk: "normal",
-  },
-  {
-    id: 2,
-    name: "Indústria Norte",
-    address: "Distrito Industrial",
-    lat: -29.705,
-    lng: -52.448,
-    risk: "attention",
-  },
-  {
-    id: 3,
-    name: "Metalúrgica Horizonte",
-    address: "Zona Leste",
-    lat: -29.729,
-    lng: -52.401,
-    risk: "critical",
-  },
-];
-
-const center = {
-  lat: -29.7175,
-  lng: -52.4258,
+const RISK: Record<EnvironmentalRisk, { label: string; pin: string }> = {
+  LOW: { label: 'Baixo risco', pin: '#10B981' },
+  MEDIUM: { label: 'Risco médio', pin: '#F59E0B' },
+  HIGH: { label: 'Alto risco', pin: '#F97316' },
+  CRITICAL: { label: 'Crítico', pin: '#EF4444' },
+};
+const appearance = (unit: UnitIntelligence) => {
+  const evaluation = evaluationOf(unit);
+  return evaluation ? RISK[evaluation.risk] : { label: NOT_EVALUATED.label, pin: NOT_EVALUATED.pin };
 };
 
-function markerColor(risk: RiskLevel) {
-  switch (risk) {
-    case "normal":
-      return "http://maps.google.com/mapfiles/ms/icons/green-dot.png";
+/** Só mostra as unidades que a pessoa logada pode ver. Nunca usa empresas de exemplo. */
+export function EnvironmentalMap({ units }: { units: UnitIntelligence[] }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [map, setMap] = useState<google.maps.Map | null>(null);
+  const { isLoaded, loadError } = useJsApiLoader({ googleMapsApiKey: GOOGLE_MAPS_API_KEY });
 
-    case "attention":
-      return "http://maps.google.com/mapfiles/ms/icons/yellow-dot.png";
+  const placed = units.filter((u) => Number.isFinite(u.lat) && Number.isFinite(u.lng));
+  const selected = placed.find((u) => u.id === selectedId);
+  const positions = placed.map((u) => `${u.lat},${u.lng}`).join('|');
 
-    case "critical":
-      return "http://maps.google.com/mapfiles/ms/icons/red-dot.png";
+  // Enquadra as unidades quando a lista de posições muda.
+  useEffect(() => {
+    if (!map || placed.length === 0) return;
+    if (placed.length === 1) {
+      map.setCenter({ lat: placed[0].lat, lng: placed[0].lng });
+      map.setZoom(14);
+      return;
+    }
+    const bounds = new google.maps.LatLngBounds();
+    placed.forEach((u) => bounds.extend({ lat: u.lat, lng: u.lng }));
+    map.fitBounds(bounds, 48);
+  }, [map, positions]);
 
-    default:
-      return "http://maps.google.com/mapfiles/ms/icons/blue-dot.png";
-  }
-}
-
-export function EnvironmentalMap() {
-  const [selected, setSelected] = useState<Unit | null>(null);
-
-  const { isLoaded } = useJsApiLoader({
-    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
-  });
+  const message = placed.length === 0
+    ? 'Nenhuma unidade cadastrada ainda. As suas unidades aparecem aqui depois do cadastro.'
+    : loadError ? 'O mapa não carregou. Recarregue a página para tentar de novo.'
+    : !isLoaded ? 'Carregando mapa…' : null;
 
   return (
     <GlassCard className="overflow-hidden">
       <div className="mb-4">
-        <h2 className="text-lg font-bold text-white">
-          Mapa Inteligente Ambiental
-        </h2>
-
-        <p className="text-sm text-slate-400">
-          Empresas monitoradas por nível de risco
-        </p>
+        <h2 className="text-lg font-bold text-white">Mapa das unidades</h2>
+        <p className="text-sm text-slate-400">Unidades cadastradas, por nível de risco</p>
       </div>
 
-      {!isLoaded ? (
-        <div className="h-[500px] flex items-center justify-center text-slate-400">
-          Carregando mapa...
-        </div>
+      {message ? (
+        <div className="flex h-[500px] items-center justify-center rounded-xl bg-white/5 px-6 text-center text-sm text-slate-300">{message}</div>
       ) : (
         <GoogleMap
-          mapContainerStyle={{
-            width: "100%",
-            height: "500px",
-          }}
-          center={center}
+          mapContainerStyle={{ width: '100%', height: '500px' }}
+          center={{ lat: placed[0].lat, lng: placed[0].lng }}
           zoom={12}
+          onLoad={setMap}
+          onUnmount={() => setMap(null)}
         >
-          {units.map((unit) => (
+          {placed.map((unit) => (
             <MarkerF
               key={unit.id}
-              position={{
-                lat: unit.lat,
-                lng: unit.lng,
-              }}
-              icon={markerColor(unit.risk)}
-              onClick={() => setSelected(unit)}
+              position={{ lat: unit.lat, lng: unit.lng }}
+              title={unit.name}
+              icon={{ path: google.maps.SymbolPath.CIRCLE, scale: 9, fillColor: appearance(unit).pin, fillOpacity: 1, strokeColor: '#FFFFFF', strokeWeight: 2 }}
+              onClick={() => setSelectedId(unit.id)}
             />
           ))}
-
           {selected && (
-            <InfoWindowF
-              position={{
-                lat: selected.lat,
-                lng: selected.lng,
-              }}
-              onCloseClick={() => setSelected(null)}
-            >
-              <div className="min-w-[200px]">
-                <h3 className="font-bold">
-                  {selected.name}
-                </h3>
-
+            <InfoWindowF position={{ lat: selected.lat, lng: selected.lng }} onCloseClick={() => setSelectedId(null)}>
+              <div className="min-w-[200px] text-slate-900">
+                <h3 className="font-bold">{selected.name}</h3>
                 <p>{selected.address}</p>
-
-                <p className="mt-2">
-                  <strong>Risco:</strong>{" "}
-                  {selected.risk}
-                </p>
+                <p className="mt-2 font-semibold">{appearance(selected).label}</p>
               </div>
             </InfoWindowF>
           )}
         </GoogleMap>
       )}
 
-      <div className="mt-4 flex gap-4 text-xs text-slate-300">
-        <span className="text-green-400">● Normal</span>
-        <span className="text-yellow-400">● Atenção</span>
-        <span className="text-red-400">● Crítico</span>
+      <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-300">
+        {[...Object.values(RISK), { label: NOT_EVALUATED.label, pin: NOT_EVALUATED.pin }].map(({ label, pin }) => (
+          <span key={label} className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: pin }} aria-hidden="true" />{label}
+          </span>
+        ))}
       </div>
     </GlassCard>
   );

@@ -33,7 +33,7 @@ import type { AccessStatus, UserRole } from './lib/access';
 const TAB_LABELS: Record<string, string> = {
   dashboard:   'Geral',
   surveys:     'Vistorias',
-  units:       'Empresas',
+  units:       'Unidades',
   diagnostics: 'IA',
   crm:         'CRM',
   map:         'Mapa Inteligente',
@@ -97,6 +97,14 @@ export default function App() {
     testFirestoreConnection();
     let stopSnapshot: (() => void) | null = null;
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      // Troca de conta no mesmo navegador: nada da conta anterior pode continuar na tela.
+      setUnits([]);
+      setSelectedUnit(null);
+      setIsSurveyOpen(false);
+      setIsAddUnitOpen(false);
+      setIsAdminPanelOpen(false);
+      setActiveTab('dashboard');
+      setDiagnosis({ status: 'idle' });
       setUser(currentUser);
       setAuthChecked(true);
       if (stopSnapshot) { stopSnapshot(); stopSnapshot = null; }
@@ -139,8 +147,6 @@ export default function App() {
         setAccessStatus('loading');
         setTenantId(null);
         setUserRole(null);
-        setUnits([]);
-        setDiagnosis({ status: 'idle' });
       }
     });
     return () => { unsubscribe(); if (stopSnapshot) stopSnapshot(); };
@@ -307,7 +313,7 @@ export default function App() {
               </button>
             </header>
             <section className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 lg:gap-4 font-mono">
-              <MetricCard title="Empresas" value={units.length.toString()} status={units.length ? 'Cadastradas' : 'Nenhuma ainda'} />
+              <MetricCard title="Unidades" value={units.length.toString()} status={units.length ? 'Cadastradas' : 'Nenhuma ainda'} />
               <MetricCard title="Consumo Hídrico" value="—" status="Sem dados" />
               <MetricCard title="Risco Amb." value={highRisk.toString()} status="Alto ou crítico" alert={highRisk > 0} />
               <MetricCard title="Alertas" value={units.reduce((acc, u) => acc + u.alerts.length, 0).toString()} status="Ativos" alert={units.some(u => u.alerts.length > 0)} />
@@ -315,7 +321,7 @@ export default function App() {
             </section>
             <section className="grid grid-cols-1 xl:grid-cols-3 gap-6">
               <div className="xl:col-span-2 overflow-hidden rounded-2xl border border-white/5">
-                <EnvironmentalMap />
+                <EnvironmentalMap units={units} />
               </div>
               <GlassCard className="flex flex-col h-[400px] xl:h-auto">
                 <h2 className="text-lg font-bold mb-5 tracking-tight">Alertas Recentes</h2>
