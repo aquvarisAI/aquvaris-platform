@@ -1,80 +1,84 @@
-import { BrainCircuit, AlertTriangle, Droplets } from "lucide-react";
-import { GlassCard } from "./ui/GlassCard";
+import { AlertTriangle, BrainCircuit } from 'lucide-react';
+import { GlassCard } from './ui/GlassCard';
+import type { DiagnosticResult } from '../services/geminiService';
+
+/** Cada estado diz exatamente o que aconteceu. Nenhum texto de exemplo aparece como resultado. */
+export type DiagnosisState =
+  | { status: 'idle' }
+  | { status: 'loading'; unitName: string }
+  | { status: 'no-data'; unitName: string }
+  | { status: 'error'; unitName: string }
+  | { status: 'done'; unitName: string; basis: string[]; at: string; result: DiagnosticResult };
 
 interface AIDiagnosisProps {
-  diagnostic?: string | null;
-  onExecute?: () => void;
-  loading?: boolean;
+  state: DiagnosisState;
+  hasUnits: boolean;
+  onExecute: () => void;
 }
 
-export function AIDiagnosis({ diagnostic, onExecute, loading }: AIDiagnosisProps) {
+function Items({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <h3 className="text-xs font-semibold text-white mb-1.5">{title}</h3>
+      <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed text-slate-300">
+        {items.map((t, i) => <li key={i}>{t}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+export function AIDiagnosis({ state, hasUnits, onExecute }: AIDiagnosisProps) {
   return (
     <GlassCard className="h-full flex flex-col">
-      <div className="flex items-center justify-between mb-5">
+      <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
-            <BrainCircuit className="text-emerald-400" size={20} />
+          <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20 shrink-0">
+            <BrainCircuit className="text-emerald-400" size={20} aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-white tracking-tight">Diagnóstico Inteligente</h2>
-            <p className="text-xs text-slate-400">Gerado com base nas evidências da vistoria</p>
+            <h2 className="text-lg font-bold text-white tracking-tight">Resumo com IA</h2>
+            <p className="text-xs text-slate-400">{state.status === 'idle' ? 'Usa só os dados cadastrados da unidade' : state.unitName}</p>
           </div>
         </div>
-        {onExecute && (
-          <button 
-            onClick={onExecute}
-            disabled={loading}
-            className="text-[10px] font-mono font-bold text-emerald-400 uppercase tracking-widest hover:text-emerald-300 transition-colors disabled:opacity-50"
-          >
-            {loading ? 'Processando...' : 'Atualizar'}
-          </button>
+        <button
+          onClick={onExecute}
+          disabled={!hasUnits || state.status === 'loading'}
+          className="rounded-lg border border-emerald-500/30 px-3 py-2 text-xs font-bold text-emerald-400 hover:bg-emerald-500/10 transition-colors disabled:opacity-40"
+        >
+          {state.status === 'loading' ? 'Analisando…' : state.status === 'idle' ? 'Gerar resumo' : 'Gerar de novo'}
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto pr-2 scrollbar-hide text-sm text-slate-300" aria-live="polite">
+        {state.status === 'idle' && (
+          <p>{hasUnits ? 'Nenhum resumo gerado ainda.' : 'Cadastre uma unidade para gerar um resumo.'}</p>
+        )}
+        {state.status === 'loading' && <p>Lendo os dados da unidade…</p>}
+        {state.status === 'no-data' && (
+          <p>Ainda não há o que analisar. Faça uma vistoria ou importe uma planilha de água ou de resíduos desta unidade.</p>
+        )}
+        {state.status === 'error' && (
+          <div className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-100">
+            <AlertTriangle size={18} className="shrink-0 text-amber-400" aria-hidden="true" />
+            <p><strong>A análise não foi feita.</strong> A IA não respondeu agora. Tente de novo em alguns minutos; seus dados continuam salvos.</p>
+          </div>
+        )}
+        {state.status === 'done' && (
+          <div className="space-y-4">
+            <p className="leading-relaxed text-white">{state.result.summary}</p>
+            <Items title="O que os dados mostram" items={state.result.findings} />
+            <Items title="O que verificar" items={state.result.recommendations} />
+            <Items title="Dados que faltam" items={state.result.missing} />
+          </div>
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2 mb-5">
-        <span className="rounded-full bg-red-500/10 px-3 py-1 text-[9px] font-mono uppercase text-red-400 border border-red-500/20 tracking-tighter">
-          Consumo anômalo
-        </span>
-        <span className="rounded-full bg-yellow-500/10 px-3 py-1 text-[9px] font-mono uppercase text-yellow-400 border border-yellow-500/20 tracking-tighter">
-          Possível vazamento
-        </span>
-        <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-[9px] font-mono uppercase text-emerald-400 border border-emerald-500/20 tracking-tighter">
-          Evidência operacional
-        </span>
-      </div>
-
-      <div className="space-y-4 text-sm text-slate-300 flex-1 overflow-y-auto pr-2 scrollbar-hide">
-        {diagnostic ? (
-          <div className="rounded-xl bg-white/5 p-4 border border-white/5">
-             <p className="text-xs leading-relaxed italic text-gray-300">"{diagnostic}"</p>
-          </div>
-        ) : (
-          <div className="rounded-xl bg-white/5 p-4 border border-white/5">
-            <div className="flex items-center gap-2 text-red-400 font-semibold mb-2">
-              <AlertTriangle size={18} />
-              Anomalia detectada
-            </div>
-            <p className="text-xs">
-              O padrão de consumo noturno apresenta comportamento incompatível com operação encerrada.
-            </p>
-          </div>
-        )}
-
-        <div className="rounded-xl bg-white/5 p-4 border border-white/5">
-          <div className="flex items-center gap-2 text-cyan-400 font-semibold mb-2">
-            <Droplets size={18} />
-            Recomendação técnica
-          </div>
-          <p className="text-xs">
-            Realizar teste de estanqueidade nos setores de produção, sanitários e refrigeração.
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-5 flex justify-between items-center text-xs pt-4 border-t border-white/5">
-        <span className="text-slate-500 font-mono uppercase tracking-widest text-[9px]">Confiança da IA</span>
-        <span className="text-emerald-400 font-bold font-mono">94%</span>
-      </div>
+      {state.status === 'done' && (
+        <p className="mt-5 pt-4 border-t border-white/5 text-xs text-slate-400">
+          Texto gerado por IA em {state.at}, com base em: {state.basis.join(', ')}. Confira antes de decidir. Não é laudo técnico.
+        </p>
+      )}
     </GlassCard>
   );
 }

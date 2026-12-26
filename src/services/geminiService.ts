@@ -11,6 +11,7 @@
 
 import { EnvironmentalRisk, TechnicalSurvey, UnitIntelligence } from "../types";
 import { auth } from "../lib/firebase";
+import { summarizeUnit } from "../lib/unitSummary";
 
 // ─── Chamadas ao Gemini ───────────────────────────────────────────────────────
 // A chave do Gemini NÃO fica mais no navegador. Todas as chamadas passam pela
@@ -54,12 +55,14 @@ export interface ScoreBreakdown {
 }
 
 export interface DiagnosticResult {
-  summary: string;             // Resumo executivo (1–2 frases)
-  anomalies: string[];         // Anomalias detectadas
-  recommendations: string[];   // Recomendações técnicas priorizadas
-  confidence: number;          // Confiança da IA (0–100)
-  urgency: "immediate" | "short_term" | "monitoring" | "normal";
+  summary: string;             // O que os dados mostram (1–2 frases)
+  findings: string[];          // Pontos observados, com o número que os sustenta
+  recommendations: string[];   // Verificações e próximos passos
+  missing: string[];           // Dados que faltam
 }
+
+/** Análises prontas. O texto de cada uma fica no servidor (api/gemini.ts). */
+export type AnalysisPreset = "water" | "waste" | "attention" | "missing";
 
 // ─── Score Ambiental Preditivo ────────────────────────────────────────────────
 
@@ -92,7 +95,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
     riskScore = 100; // LOW
   }
 
-  if (survey.risk?.hasEnvironmentalLiability) {
+  if (survey.risk?.environmentalLiability || survey.risk?.hasEnvironmentalLiability) {
     riskScore = Math.max(0, riskScore - 25);
     anomalies.push("Passivo ambiental identificado na unidade");
   }
@@ -121,6 +124,10 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
   if (pressure >= 0 && (pressure < 1.0 || pressure > 4.0)) {
     hydricScore -= 15;
     anomalies.push(`Pressão da rede fora do padrão: ${pressure} bar`);
+  } else if (pressure < 0 && (survey.hydric?.waterPressure === "LOW" || survey.hydric?.waterPressure === "HIGH")) {
+    // Sem medição em bar, vale o que foi observado em campo no formulário.
+    hydricScore -= 15;
+    anomalies.push(`Pressão da água ${survey.hydric.waterPressure === "LOW" ? "baixa" : "alta"} observada em campo`);
   }
 
   hydricScore = Math.max(0, hydricScore);
@@ -131,7 +138,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
 
   wasteScore = segregationScore; // Score de segregação é direto
 
-  if (survey.waste?.hasHazardousWaste) {
+  if (survey.waste?.hazardousWaste || survey.waste?.hasHazardousWaste) {
     wasteScore = Math.max(0, wasteScore - 30);
     anomalies.push("Resíduo perigoso identificado — verificar destinação");
   }
@@ -157,7 +164,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
     );
   }
 
-  if (survey.energy?.networkInstability) {
+  if (survey.energy?.mainGridStable === false || survey.energy?.networkInstability) {
     energyScore -= 20;
     anomalies.push("Instabilidade na rede elétrica reportada");
   }
@@ -176,7 +183,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
 
   // ── Camada: Territorial (0–100, peso 10%) ─────────────────────────────────
   let territorialScore = 100;
-  const landscapeIntegrity = survey.territorial?.landscapeIntegrityScore ?? 100;
+  const landscapeIntegrity = survey.territorial?.landscapeIntegrity ?? survey.territorial?.landscapeIntegrityScore ?? 100;
   territorialScore = landscapeIntegrity;
 
   if (survey.territorial?.proximityToWaterBody) {
@@ -215,58 +222,35 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
   };
 }
 
-// ─── Diagnóstico Textual com Gemini ───────────────────────────────────────────
+// ─── Diagnóstico e análises com IA ───────────────────────────────────────────
+// Se a IA falhar, estas funções lançam erro. Nunca devolvem um texto pronto no
+// lugar da resposta: a tela precisa dizer que a análise não foi feita.
 
-function urgencyFromScore(total: number): DiagnosticResult["urgency"] {
-  if (total < 40) return "immediate";
-  if (total < 60) return "short_term";
-  if (total < 80) return "monitoring";
-  return "normal";
+/** Vistoria sem fotos nem identificação de quem inspecionou. */
+function surveyForAI(survey: TechnicalSurvey) {
+  const { evidenceImages, inspectorId, id, unitId, aiDiagnostic, calculatedScore, ...rest } = survey;
+  return { ...rest, observations: survey.technicalNotes ?? survey.observations ?? aiDiagnostic ?? "" };
 }
 
-/**
- * Gera diagnóstico técnico-estratégico baseado nos dados da unidade e vistoria.
- * survey e scoreBreakdown são opcionais: sem vistoria, o diagnóstico usa só o
- * score atual da unidade (e a IA é instruída a reportar baixa confiança).
- */
-export async function generateEnvironmentalDiagnostic(
+function unitPayload(unit: UnitIntelligence, survey: TechnicalSurvey | null) {
+  return {
+    unit: { name: unit.name, address: unit.address },
+    survey: survey ? surveyForAI(survey) : null,
+    data: summarizeUnit(unit),
+  };
+}
+
+export function generateEnvironmentalDiagnostic(unit: UnitIntelligence, survey: TechnicalSurvey | null) {
+  return callGemini<DiagnosticResult>({ kind: "diagnostic", ...unitPayload(unit, survey) });
+}
+
+export async function analyzeUnit(
   unit: UnitIntelligence,
-  survey?: TechnicalSurvey | null,
-  scoreBreakdown?: ScoreBreakdown | null
-): Promise<DiagnosticResult> {
-  const total = scoreBreakdown?.total ?? unit.currentScore ?? 0;
-  const anomalies = scoreBreakdown?.anomalies ?? [];
-
-  try {
-    return await callGemini<DiagnosticResult>({
-      kind: "diagnostic",
-      unit: {
-        name: unit.name,
-        address: unit.address,
-        currentScore: unit.currentScore,
-        risk: unit.risk,
-      },
-      survey: survey ?? null,
-      score: scoreBreakdown ?? null,
-    });
-  } catch (error) {
-    console.error("[Aquvaris] Erro ao gerar diagnóstico:", error);
-
-    // Fallback seguro baseado nos dados locais
-    return {
-      summary:
-        total >= 80
-          ? "Unidade operando dentro dos parâmetros ambientais aceitáveis."
-          : `Score ambiental de ${total}/100 indica necessidade de intervenção.`,
-      anomalies,
-      recommendations:
-        anomalies.length > 0
-          ? ["Investigar anomalias identificadas na vistoria", "Agendar vistoria técnica especializada"]
-          : ["Manter periodicidade das vistorias preventivas"],
-      confidence: survey ? 60 : 30,
-      urgency: urgencyFromScore(total),
-    };
-  }
+  survey: TechnicalSurvey | null,
+  preset: AnalysisPreset
+): Promise<string> {
+  const { text } = await callGemini<{ text: string }>({ kind: "analysis", preset, ...unitPayload(unit, survey) });
+  return text;
 }
 
 // ─── Análise de Imagens (Gemini Vision) ───────────────────────────────────────
@@ -302,18 +286,10 @@ export async function analyzeEvidenceImages(
   imageDataUrls: string[],
   context: string
 ): Promise<string> {
-  if (!imageDataUrls.length) {
-    return "Nenhuma imagem de evidência fornecida para análise.";
-  }
-
-  try {
-    const images = await Promise.all(imageDataUrls.slice(0, 4).map((i) => compressImage(i)));
-    const { text } = await callGemini<{ text: string }>({ kind: "evidence", images, context });
-    return text || "Análise visual não disponível.";
-  } catch (error) {
-    console.error("[Aquvaris] Erro na análise de imagens:", error);
-    return "Não foi possível processar as imagens de evidência. Verifique o login e tente novamente.";
-  }
+  if (!imageDataUrls.length) throw new Error("Nenhuma foto para analisar");
+  const images = await Promise.all(imageDataUrls.slice(0, 4).map((i) => compressImage(i)));
+  const { text } = await callGemini<{ text: string }>({ kind: "evidence", images, context });
+  return text;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -342,17 +318,4 @@ export function getRiskColor(risk: EnvironmentalRisk): string {
     [EnvironmentalRisk.CRITICAL]: "text-red-400",
   };
   return colors[risk];
-}
-
-/**
- * Retorna a urgência em português para exibição na UI.
- */
-export function getUrgencyLabel(urgency: DiagnosticResult["urgency"]): string {
-  const labels = {
-    immediate: "Intervenção Imediata",
-    short_term: "Ação em Curto Prazo",
-    monitoring: "Monitoramento Reforçado",
-    normal: "Operação Normal",
-  };
-  return labels[urgency];
 }

@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import {
   ShieldCheck, Factory, Building2, Leaf, ArrowRight, CheckCircle2,
-  FileSpreadsheet, ClipboardCheck, BrainCircuit, Lock, Map as MapIcon, Loader2,
+  FileSpreadsheet, ClipboardCheck, Lock, Map as MapIcon, Loader2,
 } from 'lucide-react';
 import { db, loginWithGoogle } from '../lib/firebase';
+import { loginErrorMessage } from '../lib/loginError';
 
 // Página pública: o que um visitante vê antes de entrar na plataforma.
 // Regra de conteúdo: só o que já existe aparece como "Hoje"; o resto é "Em desenvolvimento".
@@ -30,11 +31,11 @@ const SEGMENTS = [
 const TODAY = [
   { icon: MapIcon, text: 'Cadastro das unidades da empresa, com mapa' },
   { icon: ClipboardCheck, text: 'Vistoria técnica guiada: identificação, território, água e resíduos' },
-  { icon: BrainCircuit, text: 'Diagnóstico com IA sobre os dados de cada unidade' },
   { icon: Lock, text: 'Acesso aprovado um a um; cada empresa vê só os próprios dados' },
 ];
 
 const IN_PROGRESS = [
+  'Resumo com IA sobre os dados de cada unidade',
   'Importação das planilhas e relatórios que a empresa já usa',
   'Painéis de água e resíduos alimentados com os dados importados',
   'Conciliação dos manifestos de resíduos (MTR) da própria empresa',
@@ -58,14 +59,54 @@ const STEPS = [
   },
 ];
 
-const EMPTY_FORM = { name: '', company: '', role: '', email: '', phone: '', segment: '', pain: '', website: '' };
+/** O texto escolhido é o que aparece no painel de pedidos. As regras do banco aceitam até 60 caracteres. */
+export const OTHER_SEGMENT = 'outro';
+export const SEGMENT_OPTIONS = [
+  { group: 'Indústria', items: [
+    'Alimentos e bebidas', 'Tabaco', 'Química, petroquímica e plásticos', 'Borracha e pneus', 'Metalurgia e siderurgia',
+    'Máquinas, veículos e equipamentos', 'Papel, celulose e madeira', 'Couro e calçados', 'Têxtil e confecção',
+    'Farmacêutica e cosméticos', 'Cimento, cerâmica e vidro', 'Mineração', 'Outra indústria',
+  ] },
+  { group: 'Campo', items: ['Agricultura e pecuária', 'Cooperativa agroindustrial', 'Frigorífico e proteína animal', 'Silvicultura'] },
+  { group: 'Infraestrutura', items: [
+    'Água, esgoto e saneamento', 'Coleta, tratamento e destino de resíduos', 'Reciclagem e logística reversa', 'Energia',
+    'Construção civil e incorporação', 'Transporte, logística e frota', 'Portos, aeroportos e rodovias',
+  ] },
+  { group: 'Serviços e comércio', items: [
+    'Manutenção predial e facilities', 'Saúde: hospitais, clínicas e laboratórios', 'Educação: escolas e universidades',
+    'Hotéis, restaurantes e eventos', 'Supermercados e varejo', 'Postos de combustível', 'Shoppings, condomínios e administradoras',
+    'Tecnologia',
+  ] },
+  { group: 'Setor público e parceiros', items: [
+    'Prefeitura ou órgão público', 'Consultoria ou engenharia ambiental', 'Bancos, seguros e investimentos',
+    'Associação, sindicato ou entidade setorial', 'ONG ou instituto', 'Pesquisa e inovação',
+  ] },
+];
+
+const EMPTY_FORM = { name: '', company: '', role: '', email: '', phone: '', segment: '', otherSegment: '', pain: '', website: '' };
 
 export function Landing() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
   const set = (k: keyof typeof EMPTY_FORM) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [k]: e.target.value });
+
+  // O login abre uma janela do Google. Se ela não abrir ou for recusada, a página diz o motivo.
+  const login = async () => {
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      setLoginError(loginErrorMessage((err as { code?: string })?.code));
+    } finally {
+      setLoggingIn(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,7 +118,7 @@ export function Landing() {
         role: form.role.trim().slice(0, 120),
         email: form.email.trim().slice(0, 160),
         phone: form.phone.trim().slice(0, 40),
-        segment: form.segment.slice(0, 60),
+        segment: (form.segment === OTHER_SEGMENT ? `Outro: ${form.otherSegment.trim()}` : form.segment).slice(0, 60),
         pain: form.pain.trim().slice(0, 1500),
         source: 'site',
         website: form.website, // campo anti-robô: as regras recusam se vier preenchido
@@ -108,13 +149,16 @@ export function Landing() {
             <a href="#como-funciona" className="hidden sm:inline text-sm text-slate-300 hover:text-white">Como funciona</a>
             <a href="#diagnostico" className="hidden sm:inline text-sm text-slate-300 hover:text-white">Diagnóstico</a>
             <button
-              onClick={() => loginWithGoogle()}
+              onClick={login} disabled={loggingIn}
               className="rounded-lg border border-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/5"
             >
-              Entrar
+              {loggingIn ? 'Entrando…' : 'Entrar'}
             </button>
           </nav>
         </div>
+        {loginError && (
+          <p role="alert" className="border-t border-amber-500/30 bg-amber-500/10 px-6 py-3 text-center text-sm text-amber-100">{loginError}</p>
+        )}
       </header>
 
       {/* Hero */}
@@ -131,8 +175,8 @@ export function Landing() {
           <a href="#diagnostico" className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-3 font-semibold text-[#04140D] hover:bg-emerald-400">
             Agendar diagnóstico de 30 min <ArrowRight size={18} aria-hidden="true" />
           </a>
-          <button onClick={() => loginWithGoogle()} className="rounded-lg border border-white/15 px-5 py-3 font-semibold hover:bg-white/5">
-            Já sou cliente
+          <button onClick={login} disabled={loggingIn} className="rounded-lg border border-white/15 px-5 py-3 font-semibold hover:bg-white/5">
+            {loggingIn ? 'Entrando…' : 'Já sou cliente'}
           </button>
         </div>
       </section>
@@ -212,7 +256,7 @@ export function Landing() {
         <h2 className="mt-3 text-2xl font-bold tracking-tight">30 dias dentro de uma operação de manutenção</h2>
         <p className="mt-4 max-w-3xl leading-relaxed text-slate-300">
           A SLM, de Blumenau (SC), mantém escolas, hospitais e postos de saúde. No piloto de 30 dias,
-          olhamos os dados de frota e resíduos da operação para entender o que a empresa já mede
+          vamos olhar os dados de frota e resíduos da operação para entender o que a empresa já mede
           e o que ainda não aparece em nenhum relatório.
         </p>
       </section>
@@ -257,12 +301,19 @@ export function Landing() {
               <label className="space-y-1.5 text-xs text-slate-400">Segmento
                 <select className={input} value={form.segment} onChange={set('segment')}>
                   <option value="">Escolha</option>
-                  <option value="industria">Indústria</option>
-                  <option value="servicos">Serviços com muitas unidades</option>
-                  <option value="consultoria">Consultoria ambiental</option>
-                  <option value="outro">Outro</option>
+                  {SEGMENT_OPTIONS.map(({ group, items }) => (
+                    <optgroup key={group} label={group}>
+                      {items.map((item) => <option key={item} value={item}>{item}</option>)}
+                    </optgroup>
+                  ))}
+                  <option value={OTHER_SEGMENT}>Outro segmento</option>
                 </select>
               </label>
+              {form.segment === OTHER_SEGMENT && (
+                <label className="space-y-1.5 text-xs text-slate-400 sm:col-span-2">Qual segmento?
+                  <input className={input} required maxLength={50} value={form.otherSegment} onChange={set('otherSegment')} />
+                </label>
+              )}
               <label className="space-y-1.5 text-xs text-slate-400 sm:col-span-2">Qual dado ambiental mais preocupa hoje?
                 <textarea rows={4} className={input} value={form.pain} onChange={set('pain')} />
               </label>

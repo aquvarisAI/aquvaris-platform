@@ -44,9 +44,9 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState(1);
   const [images, setImages] = useState<string[]>([]);
-  const [predictedScore, setPredictedScore] = useState<number | null>(null);
   const [visionAnalysis, setVisionAnalysis] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [visionFailed, setVisionFailed] = useState(false);
 
   const [formData, setFormData] = useState({
     occupiedArea: '1000',
@@ -81,46 +81,54 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
     setImages(prev => prev.filter((_, i) => i !== index));
   };
 
+  const buildSurvey = (): TechnicalSurvey => ({
+    unitId: unit.id,
+    inspectorId: auth.currentUser?.uid ?? '',
+    timestamp: new Date().toISOString(),
+    territorial: {
+      occupiedArea: parseFloat(formData.occupiedArea),
+      landscapeIntegrity: parseInt(formData.landscapeIntegrity)
+    },
+    hydric: {
+      meterReading: parseFloat(formData.meterReading || '0'),
+      observedLeaks: formData.observedLeaks,
+      waterPressure: formData.waterPressure
+    },
+    waste: {
+      volumeKG: parseFloat(formData.wasteKG),
+      segregationScore: parseInt(formData.segregationScore),
+      hazardousWaste: formData.hazardousWaste
+    },
+    energy: {
+      kwhReading: parseFloat(formData.kwhReading || '0'),
+      peakDemand: parseFloat(formData.peakDemand),
+      mainGridStable: formData.mainGridStable
+    },
+    risk: {
+      environmentalLiability: formData.liability,
+      riskCategory: formData.riskCategory,
+      riskDetails: formData.riskDetails
+    },
+  });
+
+  // Calculada do que está preenchido agora, mesmo que a pessoa pule ou volte etapas.
+  const predictedScore = calculatePredictiveScore(buildSurvey()).total;
+
   const handleSubmit = async () => {
     if (!auth.currentUser) return;
     setLoading(true);
 
     const surveyData: TechnicalSurvey = {
-      unitId: unit.id,
-      inspectorId: auth.currentUser.uid,
-      timestamp: new Date().toISOString(),
-      territorial: {
-        occupiedArea: parseFloat(formData.occupiedArea),
-        landscapeIntegrity: parseInt(formData.landscapeIntegrity)
-      },
-      hydric: {
-        meterReading: parseFloat(formData.meterReading || '0'),
-        observedLeaks: formData.observedLeaks,
-        waterPressure: formData.waterPressure
-      },
-      waste: {
-        volumeKG: parseFloat(formData.wasteKG),
-        segregationScore: parseInt(formData.segregationScore),
-        hazardousWaste: formData.hazardousWaste
-      },
-      energy: {
-        kwhReading: parseFloat(formData.kwhReading || '0'),
-        peakDemand: parseFloat(formData.peakDemand),
-        mainGridStable: formData.mainGridStable
-      },
-      risk: {
-        environmentalLiability: formData.liability,
-        riskCategory: formData.riskCategory,
-        riskDetails: formData.riskDetails
-      },
+      ...buildSurvey(),
       evidenceImages: images,
-      calculatedScore: predictedScore || 0,
-      aiDiagnostic: visionAnalysis || formData.observations
+      calculatedScore: predictedScore,
+      aiDiagnostic: visionAnalysis ?? '',
+      observations: formData.observations
     };
 
     try {
       await addDoc(collection(db, 'surveys'), surveyData);
-      onSuccess(surveyData.calculatedScore || 0);
+      onSuccess(predictedScore);
     } catch (error) {
       console.error("Error saving survey:", error);
     } finally {
@@ -430,9 +438,9 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                           <div className="absolute top-0 right-0 p-8 text-emerald-500/10 group-hover:scale-110 transition-transform duration-1000">
                              <Sparkles size={120} />
                           </div>
-                          <p className="text-[10px] font-mono text-emerald-400 uppercase tracking-[0.2em] mb-4">Calculated Predictive Score</p>
+                          <p className="text-[10px] font-mono text-emerald-400 uppercase tracking-[0.2em] mb-4">Pontuação da vistoria</p>
                           <div className="text-7xl font-bold bg-gradient-to-t from-emerald-500 to-white bg-clip-text text-transparent">
-                             {predictedScore || '--'}
+                             {predictedScore}
                           </div>
                           <p className="text-[11px] text-gray-500 mt-6 font-mono uppercase tracking-widest">Matriz de Eficiência Territorial</p>
                        </div>
@@ -444,11 +452,18 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                                 onClick={async () => {
                                   setIsAnalyzing(true);
                                   const context = `Vistoria de ${unit.name} - Risco: ${formData.riskCategory}. Vazamento: ${formData.observedLeaks ? 'Sim' : 'Não'}. ${formData.observations}`;
-                                  const analysis = await analyzeEvidenceImages(images, context);
-                                  setVisionAnalysis(analysis);
-                                  setIsAnalyzing(false);
+                                  setVisionFailed(false);
+                                  try {
+                                    setVisionAnalysis(await analyzeEvidenceImages(images, context));
+                                  } catch (err) {
+                                    console.error('[Aquvaris] Análise das fotos falhou:', err);
+                                    setVisionAnalysis(null);
+                                    setVisionFailed(true);
+                                  } finally {
+                                    setIsAnalyzing(false);
+                                  }
                                 }}
-                                disabled={isAnalyzing}
+                                disabled={isAnalyzing || images.length === 0}
                                 className="px-4 py-1.5 bg-white/5 border border-white/10 rounded-lg text-[9px] font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-white transition-all disabled:opacity-50"
                               >
                                 {isAnalyzing ? 'Processando...' : visionAnalysis ? 'Mapear Novamente' : 'Iniciar Escaneamento'}
@@ -456,14 +471,16 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                            </div>
 
                            <div className="min-h-[140px] flex items-center justify-center">
-                              {visionAnalysis ? (
+                              {visionFailed ? (
+                                <p role="alert" className="text-sm text-amber-200 text-center px-6"><strong>As fotos não foram analisadas.</strong> A IA não respondeu. Você pode salvar a vistoria assim mesmo.</p>
+                              ) : visionAnalysis ? (
                                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-emerald-100/70 leading-loose italic text-center px-6">
                                    "{visionAnalysis}"
                                 </motion.div>
                               ) : (
                                 <div className="flex flex-col items-center gap-4 opacity-20 grayscale">
                                    <BrainCircuit className="text-white" size={40} />
-                                   <span className="text-[10px] uppercase font-mono tracking-widest">IA aguardando dados óticos</span>
+                                   <span className="text-[10px] uppercase font-mono tracking-widest">{images.length === 0 ? 'Adicione fotos na etapa Evidências' : 'Fotos prontas para análise'}</span>
                                 </div>
                               )}
                            </div>
@@ -492,20 +509,6 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                 {step < 8 ? (
                    <button 
                      onClick={() => {
-                       if (step === 7) {
-                         const currentSurvey: TechnicalSurvey = {
-                           unitId: unit.id,
-                           inspectorId: auth.currentUser?.uid || '',
-                           timestamp: new Date().toISOString(),
-                           territorial: { occupiedArea: parseFloat(formData.occupiedArea), landscapeIntegrity: parseInt(formData.landscapeIntegrity) },
-                           hydric: { meterReading: 0, observedLeaks: formData.observedLeaks, waterPressure: formData.waterPressure },
-                           waste: { volumeKG: parseFloat(formData.wasteKG), segregationScore: parseInt(formData.segregationScore), hazardousWaste: formData.hazardousWaste },
-                           energy: { kwhReading: parseFloat(formData.kwhReading || '0'), peakDemand: parseFloat(formData.peakDemand), mainGridStable: formData.mainGridStable },
-                           risk: { riskCategory: formData.riskCategory, environmentalLiability: formData.liability, riskDetails: formData.riskDetails }
-                         };
-                         const scoreBreakdown = calculatePredictiveScore(currentSurvey);
-                         setPredictedScore(scoreBreakdown.total);
-                       }
                        setStep(s => s + 1);
                      }}
                      className="group flex items-center gap-3 bg-white/5 hover:bg-emerald-500 hover:text-white border border-white/10 hover:border-emerald-500 px-8 py-3.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all active:scale-95 shadow-xl shadow-black/20"

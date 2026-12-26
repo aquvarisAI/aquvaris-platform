@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Settings, Search, LogIn, LogOut } from 'lucide-react';
 import { UnitIntelligence, EnvironmentalRisk, AlertType, TechnicalSurvey } from './types';
-import { generateEnvironmentalDiagnostic, calculatePredictiveScore } from './services/geminiService';
+import { generateEnvironmentalDiagnostic } from './services/geminiService';
+import { fetchLatestSurvey } from './lib/surveys';
+import { describeBasis } from './lib/unitSummary';
 import { auth, loginWithGoogle, logout, db, testFirestoreConnection } from './lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
@@ -11,7 +13,7 @@ import { SurveyForm } from './components/SurveyForm';
 import { AddUnitForm } from './components/AddUnitForm';
 import { MetricCard } from './components/MetricCard';
 import { EnvironmentalMap } from './components/EnvironmentalMap';
-import { AIDiagnosis } from './components/AIDiagnosis';
+import { AIDiagnosis, type DiagnosisState } from './components/AIDiagnosis';
 import { GlassCard } from './components/ui/GlassCard';
 import { SurveyDashboard } from './components/SurveyDashboard';
 import { CRMKanban } from './components/CRMKanban';
@@ -44,8 +46,7 @@ export default function App() {
   const [user, setUser]                               = useState<User | null>(null);
   const [units, setUnits]                             = useState<UnitIntelligence[]>([]);
   const [selectedUnit, setSelectedUnit]               = useState<UnitIntelligence | null>(null);
-  const [isDiagnosticLoading, setIsDiagnosticLoading] = useState(false);
-  const [aiDiagnostic, setAiDiagnostic]               = useState<string | null>(null);
+  const [diagnosis, setDiagnosis]                     = useState<DiagnosisState>({ status: 'idle' });
   const [searchTerm, setSearchTerm]                   = useState('');
   const [isSurveyOpen, setIsSurveyOpen]               = useState(false);
   const [isAddUnitOpen, setIsAddUnitOpen]             = useState(false);
@@ -138,6 +139,7 @@ export default function App() {
         setTenantId(null);
         setUserRole(null);
         setUnits([]);
+        setDiagnosis({ status: 'idle' });
       }
     });
     return () => { unsubscribe(); if (stopSnapshot) stopSnapshot(); };
@@ -172,19 +174,16 @@ export default function App() {
     // Usa a unidade selecionada; no painel geral (sem seleção), usa a primeira.
     const target = selectedUnit ?? units[0];
     if (!target) return;
-    setIsDiagnosticLoading(true);
+    setDiagnosis({ status: 'loading', unitName: target.name });
     try {
-      // Vistoria mais recente da unidade, se houver (unitSurveys é da unidade selecionada)
-      const surveys = selectedUnit ? unitSurveys : [];
-      const latest = [...surveys].sort((a, b) => (b.timestamp ?? '').localeCompare(a.timestamp ?? ''))[0];
-      const score = latest ? calculatePredictiveScore(latest) : null;
-      const result = await generateEnvironmentalDiagnostic(target, latest ?? null, score);
-      setAiDiagnostic(result?.summary || null);
+      const survey = await fetchLatestSurvey(target.id);
+      const basis = describeBasis(target, survey?.timestamp);
+      if (basis.length === 0) { setDiagnosis({ status: 'no-data', unitName: target.name }); return; }
+      const result = await generateEnvironmentalDiagnostic(target, survey);
+      setDiagnosis({ status: 'done', unitName: target.name, basis, at: new Date().toLocaleString('pt-BR'), result });
     } catch (err) {
-      console.error('[Aquvaris] Diagnóstico falhou:', err);
-      setAiDiagnostic('Não foi possível gerar o diagnóstico agora. Tente novamente.');
-    } finally {
-      setIsDiagnosticLoading(false);
+      console.error('[Aquvaris] Resumo com IA falhou:', err);
+      setDiagnosis({ status: 'error', unitName: target.name });
     }
   };
 
@@ -335,7 +334,7 @@ export default function App() {
               </GlassCard>
             </section>
             <section className="grid grid-cols-1 xl:grid-cols-2 gap-6 pb-8">
-              <AIDiagnosis diagnostic={aiDiagnostic} onExecute={getDiagnostic} loading={isDiagnosticLoading} />
+              <AIDiagnosis state={diagnosis} hasUnits={units.length > 0} onExecute={getDiagnostic} />
               <GlassCard>
                 <div className="flex items-center justify-between mb-5">
                   <h2 className="text-lg font-bold tracking-tight">Etapas da Vistoria</h2>
