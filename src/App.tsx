@@ -376,7 +376,7 @@ export default function App() {
         {activeTab === 'hydric'      && <HydricDashboard units={units} />}
         {activeTab === 'waste'       && <WasteDashboard units={units} />}
         {activeTab === 'risks'       && <RiskDashboard units={units} onStartSurvey={startSurveyForUnit} />}
-        {activeTab === 'reports'     && <ReportsDashboard units={units} />}
+        {activeTab === 'reports' && accessStatus === 'admin' && <ReportsDashboard units={units} />}
         {activeTab === 'crm' && user && accessStatus === 'admin' && (
           <CRMKanban
             userId={user.uid}
