@@ -95,7 +95,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
     riskScore = 100; // LOW
   }
 
-  if (survey.risk?.hasEnvironmentalLiability) {
+  if (survey.risk?.environmentalLiability || survey.risk?.hasEnvironmentalLiability) {
     riskScore = Math.max(0, riskScore - 25);
     anomalies.push("Passivo ambiental identificado na unidade");
   }
@@ -124,6 +124,10 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
   if (pressure >= 0 && (pressure < 1.0 || pressure > 4.0)) {
     hydricScore -= 15;
     anomalies.push(`Pressão da rede fora do padrão: ${pressure} bar`);
+  } else if (pressure < 0 && (survey.hydric?.waterPressure === "LOW" || survey.hydric?.waterPressure === "HIGH")) {
+    // Sem medição em bar, vale o que foi observado em campo no formulário.
+    hydricScore -= 15;
+    anomalies.push(`Pressão da água ${survey.hydric.waterPressure === "LOW" ? "baixa" : "alta"} observada em campo`);
   }
 
   hydricScore = Math.max(0, hydricScore);
@@ -134,7 +138,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
 
   wasteScore = segregationScore; // Score de segregação é direto
 
-  if (survey.waste?.hasHazardousWaste) {
+  if (survey.waste?.hazardousWaste || survey.waste?.hasHazardousWaste) {
     wasteScore = Math.max(0, wasteScore - 30);
     anomalies.push("Resíduo perigoso identificado — verificar destinação");
   }
@@ -160,7 +164,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
     );
   }
 
-  if (survey.energy?.networkInstability) {
+  if (survey.energy?.mainGridStable === false || survey.energy?.networkInstability) {
     energyScore -= 20;
     anomalies.push("Instabilidade na rede elétrica reportada");
   }
@@ -179,7 +183,7 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
 
   // ── Camada: Territorial (0–100, peso 10%) ─────────────────────────────────
   let territorialScore = 100;
-  const landscapeIntegrity = survey.territorial?.landscapeIntegrityScore ?? 100;
+  const landscapeIntegrity = survey.territorial?.landscapeIntegrity ?? survey.territorial?.landscapeIntegrityScore ?? 100;
   territorialScore = landscapeIntegrity;
 
   if (survey.territorial?.proximityToWaterBody) {

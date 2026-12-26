@@ -44,7 +44,6 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState(1);
   const [images, setImages] = useState<string[]>([]);
-  const [predictedScore, setPredictedScore] = useState<number | null>(null);
   const [visionAnalysis, setVisionAnalysis] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [visionFailed, setVisionFailed] = useState(false);
@@ -82,47 +81,54 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
     setImages(prev => prev.filter((_, i) => i !== index));
   };
 
+  const buildSurvey = (): TechnicalSurvey => ({
+    unitId: unit.id,
+    inspectorId: auth.currentUser?.uid ?? '',
+    timestamp: new Date().toISOString(),
+    territorial: {
+      occupiedArea: parseFloat(formData.occupiedArea),
+      landscapeIntegrity: parseInt(formData.landscapeIntegrity)
+    },
+    hydric: {
+      meterReading: parseFloat(formData.meterReading || '0'),
+      observedLeaks: formData.observedLeaks,
+      waterPressure: formData.waterPressure
+    },
+    waste: {
+      volumeKG: parseFloat(formData.wasteKG),
+      segregationScore: parseInt(formData.segregationScore),
+      hazardousWaste: formData.hazardousWaste
+    },
+    energy: {
+      kwhReading: parseFloat(formData.kwhReading || '0'),
+      peakDemand: parseFloat(formData.peakDemand),
+      mainGridStable: formData.mainGridStable
+    },
+    risk: {
+      environmentalLiability: formData.liability,
+      riskCategory: formData.riskCategory,
+      riskDetails: formData.riskDetails
+    },
+  });
+
+  // Calculada do que está preenchido agora, mesmo que a pessoa pule ou volte etapas.
+  const predictedScore = calculatePredictiveScore(buildSurvey()).total;
+
   const handleSubmit = async () => {
     if (!auth.currentUser) return;
     setLoading(true);
 
     const surveyData: TechnicalSurvey = {
-      unitId: unit.id,
-      inspectorId: auth.currentUser.uid,
-      timestamp: new Date().toISOString(),
-      territorial: {
-        occupiedArea: parseFloat(formData.occupiedArea),
-        landscapeIntegrity: parseInt(formData.landscapeIntegrity)
-      },
-      hydric: {
-        meterReading: parseFloat(formData.meterReading || '0'),
-        observedLeaks: formData.observedLeaks,
-        waterPressure: formData.waterPressure
-      },
-      waste: {
-        volumeKG: parseFloat(formData.wasteKG),
-        segregationScore: parseInt(formData.segregationScore),
-        hazardousWaste: formData.hazardousWaste
-      },
-      energy: {
-        kwhReading: parseFloat(formData.kwhReading || '0'),
-        peakDemand: parseFloat(formData.peakDemand),
-        mainGridStable: formData.mainGridStable
-      },
-      risk: {
-        environmentalLiability: formData.liability,
-        riskCategory: formData.riskCategory,
-        riskDetails: formData.riskDetails
-      },
+      ...buildSurvey(),
       evidenceImages: images,
-      calculatedScore: predictedScore || 0,
+      calculatedScore: predictedScore,
       aiDiagnostic: visionAnalysis ?? '',
       observations: formData.observations
     };
 
     try {
       await addDoc(collection(db, 'surveys'), surveyData);
-      onSuccess(surveyData.calculatedScore || 0);
+      onSuccess(predictedScore);
     } catch (error) {
       console.error("Error saving survey:", error);
     } finally {
@@ -432,9 +438,9 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                           <div className="absolute top-0 right-0 p-8 text-emerald-500/10 group-hover:scale-110 transition-transform duration-1000">
                              <Sparkles size={120} />
                           </div>
-                          <p className="text-[10px] font-mono text-emerald-400 uppercase tracking-[0.2em] mb-4">Calculated Predictive Score</p>
+                          <p className="text-[10px] font-mono text-emerald-400 uppercase tracking-[0.2em] mb-4">Pontuação da vistoria</p>
                           <div className="text-7xl font-bold bg-gradient-to-t from-emerald-500 to-white bg-clip-text text-transparent">
-                             {predictedScore || '--'}
+                             {predictedScore}
                           </div>
                           <p className="text-[11px] text-gray-500 mt-6 font-mono uppercase tracking-widest">Matriz de Eficiência Territorial</p>
                        </div>
@@ -503,20 +509,6 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                 {step < 8 ? (
                    <button 
                      onClick={() => {
-                       if (step === 7) {
-                         const currentSurvey: TechnicalSurvey = {
-                           unitId: unit.id,
-                           inspectorId: auth.currentUser?.uid || '',
-                           timestamp: new Date().toISOString(),
-                           territorial: { occupiedArea: parseFloat(formData.occupiedArea), landscapeIntegrity: parseInt(formData.landscapeIntegrity) },
-                           hydric: { meterReading: 0, observedLeaks: formData.observedLeaks, waterPressure: formData.waterPressure },
-                           waste: { volumeKG: parseFloat(formData.wasteKG), segregationScore: parseInt(formData.segregationScore), hazardousWaste: formData.hazardousWaste },
-                           energy: { kwhReading: parseFloat(formData.kwhReading || '0'), peakDemand: parseFloat(formData.peakDemand), mainGridStable: formData.mainGridStable },
-                           risk: { riskCategory: formData.riskCategory, environmentalLiability: formData.liability, riskDetails: formData.riskDetails }
-                         };
-                         const scoreBreakdown = calculatePredictiveScore(currentSurvey);
-                         setPredictedScore(scoreBreakdown.total);
-                       }
                        setStep(s => s + 1);
                      }}
                      className="group flex items-center gap-3 bg-white/5 hover:bg-emerald-500 hover:text-white border border-white/10 hover:border-emerald-500 px-8 py-3.5 rounded-xl text-[10px] font-bold uppercase tracking-widest transition-all active:scale-95 shadow-xl shadow-black/20"
