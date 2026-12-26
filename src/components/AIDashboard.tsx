@@ -1,21 +1,23 @@
 import React, { useState } from 'react';
-import { Sparkles, BrainCircuit, Loader2, ChevronRight, AlertTriangle, CheckCircle2, Activity, Droplets, Trash2, Zap, Shield } from 'lucide-react';
+import { Sparkles, BrainCircuit, Loader2, ChevronRight, AlertTriangle, CheckCircle2, Activity, Droplets, Trash2, Shield } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
+import { fetchLatestSurvey } from '../lib/surveys';
+import { describeBasis } from '../lib/unitSummary';
+import { analyzeUnit, type AnalysisPreset } from '../services/geminiService';
 
 interface AIDashboardProps {
   units: UnitIntelligence[];
   onStartSurvey: (unit: UnitIntelligence) => void;
 }
 
-const PROMPTS = [
-  { label: 'Water Positive Score', icon: Droplets, prompt: 'Analise o consumo hídrico desta unidade, calcule o Water Positive Score atual e identifique os 3 principais vetores de perda hídrica. Simule quanto de redução adicional é possível até 2030.' },
-  { label: 'Carbon Intelligence', icon: Zap, prompt: 'Mapeie as emissões Scope 1, 2 e 3 desta operação. Identifique onde estão as maiores oportunidades de redução no curto prazo (0-12 meses) e projete a trajetória até net-zero 2050.' },
-  { label: 'Diagnóstico de Risco', icon: Shield, prompt: 'Analise o score ambiental desta unidade e gere um diagnóstico completo de risco. Identifique anomalias, priorize ações e estime o impacto financeiro dos riscos não gerenciados.' },
-  { label: 'Plano Regenerativo', icon: Activity, prompt: 'Com base nos dados desta unidade, gere um plano de ação regenerativo priorizado. Quais ações elevam o score ambiental em 20 pontos nos próximos 90 dias?' },
-  { label: 'Análise de Resíduos', icon: Trash2, prompt: 'Analise a geração de resíduos desta operação. Identifique oportunidades de economia circular, calcule o Circularity Score e detecte oportunidades de simbiose industrial.' },
+const PROMPTS: { id: AnalysisPreset; label: string; icon: typeof Droplets }[] = [
+  { id: 'water',     label: 'Resumir consumo de água', icon: Droplets },
+  { id: 'waste',     label: 'Resumir resíduos',        icon: Trash2 },
+  { id: 'attention', label: 'Pontos para verificar',   icon: Shield },
+  { id: 'missing',   label: 'Dados que faltam',        icon: Activity },
 ];
 
 const RISK_COLOR: Record<EnvironmentalRisk, string> = {
@@ -27,51 +29,30 @@ const RISK_COLOR: Record<EnvironmentalRisk, string> = {
 
 export function AIDashboard({ units, onStartSurvey }: AIDashboardProps) {
   const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence | null>(null);
-  const [customPrompt, setCustomPrompt] = useState('');
   const [response, setResponse] = useState<string | null>(null);
+  const [basis, setBasis] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [noData, setNoData] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [activePrompt, setActivePrompt] = useState<string | null>(null);
+  const [activePrompt, setActivePrompt] = useState<AnalysisPreset | null>(null);
 
-  const callGemini = async (prompt: string) => {
+  const reset = () => { setResponse(null); setFailed(false); setNoData(false); };
+
+  const ask = async (preset: AnalysisPreset) => {
     if (!selectedUnit) return;
     setLoading(true);
-    setResponse(null);
-    setActivePrompt(prompt);
-
-    const fullPrompt = `
-Você é o motor de inteligência ambiental da Aquvaris AI, especializado em ESG, sustentabilidade e auditoria ambiental.
-
-## Dados da Unidade
-- Nome: ${selectedUnit.name}
-- Endereço: ${selectedUnit.address}
-- Score Ambiental: ${selectedUnit.currentScore}/100
-- Nível de Risco: ${selectedUnit.risk}
-- Alertas Ativos: ${selectedUnit.alerts.length}
-${selectedUnit.alerts.map(a => `  - ${a.message}`).join('\n')}
-${selectedUnit.lastDiagnostic ? `- Último Diagnóstico: ${selectedUnit.lastDiagnostic}` : ''}
-
-## Solicitação
-${prompt}
-
-## Instrução
-Responda em português brasileiro, de forma técnica e objetiva. Use dados concretos quando disponíveis. Estruture a resposta com seções claras. Máximo 400 palavras.
-`;
-
+    reset();
+    setActivePrompt(preset);
     try {
-      const res = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-20250514',
-          max_tokens: 1000,
-          messages: [{ role: 'user', content: fullPrompt }],
-        }),
-      });
-      const data = await res.json();
-      const text = data.content?.map((c: any) => c.text || '').join('') || 'Sem resposta.';
-      setResponse(text);
+      const survey = await fetchLatestSurvey(selectedUnit.id);
+      const used = describeBasis(selectedUnit, survey?.timestamp);
+      setBasis(used);
+      // Sem dado nenhum não há o que analisar: avisa sem gastar uma chamada à IA.
+      if (used.length === 0) { setNoData(true); return; }
+      setResponse(await analyzeUnit(selectedUnit, survey, preset));
     } catch (err) {
-      setResponse('Erro ao conectar com a IA. Verifique sua conexão e tente novamente.');
+      console.error('[Aquvaris] Análise com IA falhou:', err);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -83,11 +64,7 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Aquvaris AI</h1>
-          <p className="text-sm text-slate-400">Motor de inteligência ambiental — powered by Gemini</p>
-        </div>
-        <div className="flex items-center gap-2 px-4 py-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
-          <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest">IA Online</span>
+          <p className="text-sm text-slate-400">Análises dos dados cadastrados de cada unidade. As respostas são geradas por IA (Google Gemini) e precisam de conferência.</p>
         </div>
       </header>
 
@@ -101,7 +78,8 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
               {units.map((unit) => (
                 <button
                   key={unit.id}
-                  onClick={() => { setSelectedUnit(unit); setResponse(null); }}
+                  disabled={loading}
+                  onClick={() => { setSelectedUnit(unit); reset(); }}
                   className={cn(
                     'w-full flex items-center gap-3 p-3 rounded-xl border transition-all text-left',
                     selectedUnit?.id === unit.id
@@ -123,14 +101,14 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
           {/* Prompts rápidos */}
           <GlassCard className="space-y-3">
             <h3 className="text-[10px] font-mono text-slate-500 uppercase tracking-widest">Análises Rápidas</h3>
-            {PROMPTS.map((p, i) => (
+            {PROMPTS.map((p) => (
               <button
-                key={i}
-                onClick={() => selectedUnit && callGemini(p.prompt)}
+                key={p.id}
+                onClick={() => ask(p.id)}
                 disabled={!selectedUnit || loading}
                 className={cn(
                   'w-full flex items-center gap-3 p-3 rounded-xl border transition-all text-left',
-                  activePrompt === p.prompt && response
+                  activePrompt === p.id && response
                     ? 'bg-emerald-500/10 border-emerald-500/30'
                     : 'bg-white/5 border-white/5 hover:border-emerald-500/20',
                   !selectedUnit || loading ? 'opacity-40 cursor-not-allowed' : ''
@@ -146,28 +124,6 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
 
         {/* Right — Chat / Resposta */}
         <div className="xl:col-span-2 space-y-4">
-          {/* Input customizado */}
-          <GlassCard className="space-y-4">
-            <h3 className="text-[10px] font-mono text-slate-500 uppercase tracking-widest">Pergunta Personalizada</h3>
-            <textarea
-              className="w-full bg-white/5 border border-white/10 rounded-xl p-4 text-sm outline-none focus:ring-1 focus:ring-emerald-500 resize-none h-24 placeholder:text-slate-600"
-              placeholder={selectedUnit
-                ? `Ex: "Quais ações elevam o score da ${selectedUnit.name} em 15 pontos nos próximos 90 dias?"`
-                : 'Selecione uma unidade primeiro...'}
-              value={customPrompt}
-              onChange={(e) => setCustomPrompt(e.target.value)}
-              disabled={!selectedUnit}
-            />
-            <button
-              onClick={() => customPrompt.trim() && callGemini(customPrompt)}
-              disabled={!selectedUnit || !customPrompt.trim() || loading}
-              className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-widest transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {loading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              {loading ? 'Analisando...' : 'Analisar com IA'}
-            </button>
-          </GlassCard>
-
           {/* Resposta */}
           <AnimatePresence mode="wait">
             {loading && (
@@ -184,6 +140,19 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
               </motion.div>
             )}
 
+            {failed && !loading && (
+              <div key="failed" role="alert" className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
+                <AlertTriangle size={18} className="shrink-0 text-amber-400" aria-hidden="true" />
+                <p><strong>A análise não foi feita.</strong> A IA não respondeu agora. Tente de novo em alguns minutos.</p>
+              </div>
+            )}
+
+            {noData && !loading && (
+              <p key="no-data" role="status" className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-slate-300">
+                Ainda não há o que analisar. Faça uma vistoria ou importe uma planilha de água ou de resíduos desta unidade.
+              </p>
+            )}
+
             {response && !loading && (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
@@ -196,7 +165,7 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
                     </div>
                     <div>
                       <p className="text-xs font-bold text-white">Aquvaris AI</p>
-                      <p className="text-[10px] font-mono text-slate-500">Análise gerada para {selectedUnit?.name}</p>
+                      <p className="text-[10px] font-mono text-slate-500">{selectedUnit?.name}</p>
                     </div>
                   </div>
                   <div className="prose prose-invert prose-sm max-w-none">
@@ -205,8 +174,8 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
                     </div>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-white/5">
-                    <p className="text-[9px] font-mono text-slate-600 uppercase tracking-widest">
-                      Baseado nos dados da vistoria mais recente
+                    <p className="text-xs text-slate-400">
+                      Gerado por IA. Base: {basis.join(', ')}. Não é laudo técnico.
                     </p>
                     <button
                       onClick={() => onStartSurvey(selectedUnit!)}
@@ -219,15 +188,15 @@ Responda em português brasileiro, de forma técnica e objetiva. Use dados concr
               </motion.div>
             )}
 
-            {!response && !loading && (
+            {!response && !failed && !noData && !loading && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="flex flex-col items-center justify-center py-20 gap-4 opacity-20"
+                className="flex flex-col items-center justify-center py-20 gap-4 text-slate-400"
               >
-                <BrainCircuit size={48} className="text-white" />
+                <BrainCircuit size={48} aria-hidden="true" />
                 <p className="text-xs font-mono uppercase tracking-widest">
-                  {selectedUnit ? 'Selecione uma análise ou faça uma pergunta' : 'Selecione uma unidade para começar'}
+                  {selectedUnit ? 'Escolha uma análise ao lado' : 'Selecione uma unidade para começar'}
                 </p>
               </motion.div>
             )}

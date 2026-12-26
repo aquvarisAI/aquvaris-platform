@@ -47,6 +47,7 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
   const [predictedScore, setPredictedScore] = useState<number | null>(null);
   const [visionAnalysis, setVisionAnalysis] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [visionFailed, setVisionFailed] = useState(false);
 
   const [formData, setFormData] = useState({
     occupiedArea: '1000',
@@ -115,7 +116,8 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
       },
       evidenceImages: images,
       calculatedScore: predictedScore || 0,
-      aiDiagnostic: visionAnalysis || formData.observations
+      aiDiagnostic: visionAnalysis ?? '',
+      observations: formData.observations
     };
 
     try {
@@ -444,11 +446,18 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                                 onClick={async () => {
                                   setIsAnalyzing(true);
                                   const context = `Vistoria de ${unit.name} - Risco: ${formData.riskCategory}. Vazamento: ${formData.observedLeaks ? 'Sim' : 'Não'}. ${formData.observations}`;
-                                  const analysis = await analyzeEvidenceImages(images, context);
-                                  setVisionAnalysis(analysis);
-                                  setIsAnalyzing(false);
+                                  setVisionFailed(false);
+                                  try {
+                                    setVisionAnalysis(await analyzeEvidenceImages(images, context));
+                                  } catch (err) {
+                                    console.error('[Aquvaris] Análise das fotos falhou:', err);
+                                    setVisionAnalysis(null);
+                                    setVisionFailed(true);
+                                  } finally {
+                                    setIsAnalyzing(false);
+                                  }
                                 }}
-                                disabled={isAnalyzing}
+                                disabled={isAnalyzing || images.length === 0}
                                 className="px-4 py-1.5 bg-white/5 border border-white/10 rounded-lg text-[9px] font-bold uppercase tracking-widest hover:bg-emerald-500 hover:text-white transition-all disabled:opacity-50"
                               >
                                 {isAnalyzing ? 'Processando...' : visionAnalysis ? 'Mapear Novamente' : 'Iniciar Escaneamento'}
@@ -456,14 +465,16 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                            </div>
 
                            <div className="min-h-[140px] flex items-center justify-center">
-                              {visionAnalysis ? (
+                              {visionFailed ? (
+                                <p role="alert" className="text-sm text-amber-200 text-center px-6"><strong>As fotos não foram analisadas.</strong> A IA não respondeu. Você pode salvar a vistoria assim mesmo.</p>
+                              ) : visionAnalysis ? (
                                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-emerald-100/70 leading-loose italic text-center px-6">
                                    "{visionAnalysis}"
                                 </motion.div>
                               ) : (
                                 <div className="flex flex-col items-center gap-4 opacity-20 grayscale">
                                    <BrainCircuit className="text-white" size={40} />
-                                   <span className="text-[10px] uppercase font-mono tracking-widest">IA aguardando dados óticos</span>
+                                   <span className="text-[10px] uppercase font-mono tracking-widest">{images.length === 0 ? 'Adicione fotos na etapa Evidências' : 'Fotos prontas para análise'}</span>
                                 </div>
                               )}
                            </div>

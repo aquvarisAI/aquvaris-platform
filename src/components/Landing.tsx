@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import {
   ShieldCheck, Factory, Building2, Leaf, ArrowRight, CheckCircle2,
-  FileSpreadsheet, ClipboardCheck, BrainCircuit, Lock, Map as MapIcon, Loader2,
+  FileSpreadsheet, ClipboardCheck, Lock, Map as MapIcon, Loader2,
 } from 'lucide-react';
 import { db, loginWithGoogle } from '../lib/firebase';
 
@@ -30,11 +30,11 @@ const SEGMENTS = [
 const TODAY = [
   { icon: MapIcon, text: 'Cadastro das unidades da empresa, com mapa' },
   { icon: ClipboardCheck, text: 'Vistoria técnica guiada: identificação, território, água e resíduos' },
-  { icon: BrainCircuit, text: 'Diagnóstico com IA sobre os dados de cada unidade' },
   { icon: Lock, text: 'Acesso aprovado um a um; cada empresa vê só os próprios dados' },
 ];
 
 const IN_PROGRESS = [
+  'Resumo com IA sobre os dados de cada unidade',
   'Importação das planilhas e relatórios que a empresa já usa',
   'Painéis de água e resíduos alimentados com os dados importados',
   'Conciliação dos manifestos de resíduos (MTR) da própria empresa',
@@ -212,7 +212,7 @@ export function Landing() {
         <h2 className="mt-3 text-2xl font-bold tracking-tight">30 dias dentro de uma operação de manutenção</h2>
         <p className="mt-4 max-w-3xl leading-relaxed text-slate-300">
           A SLM, de Blumenau (SC), mantém escolas, hospitais e postos de saúde. No piloto de 30 dias,
-          olhamos os dados de frota e resíduos da operação para entender o que a empresa já mede
+          vamos olhar os dados de frota e resíduos da operação para entender o que a empresa já mede
           e o que ainda não aparece em nenhum relatório.
         </p>
       </section>
