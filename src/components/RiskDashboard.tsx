@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
+import { countRisk, evaluationOf, NOT_EVALUATED, riskOf } from '../lib/evaluation';
 
 interface RiskDashboardProps {
   units: UnitIntelligence[];
@@ -15,6 +16,11 @@ const RISK_CONFIG: Record<EnvironmentalRisk, { label: string; color: string; bg:
   [EnvironmentalRisk.MEDIUM]: { label: 'Médio', color: 'text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/20', icon: Shield, score: '60-79' },
   [EnvironmentalRisk.HIGH]: { label: 'Alto', color: 'text-orange-400', bg: 'bg-orange-500/10', border: 'border-orange-500/20', icon: ShieldAlert, score: '40-59' },
   [EnvironmentalRisk.CRITICAL]: { label: 'Crítico', color: 'text-red-400', bg: 'bg-red-500/10', border: 'border-red-500/20', icon: ShieldAlert, score: '0-39' },
+};
+
+const configOf = (unit: UnitIntelligence) => {
+  const risk = riskOf(unit);
+  return risk ? RISK_CONFIG[risk] : { ...NOT_EVALUATED, icon: Shield };
 };
 
 const RISK_SCENARIOS = [
@@ -31,14 +37,13 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
   const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence | null>(null);
 
   const riskCounts = {
-    [EnvironmentalRisk.CRITICAL]: units.filter(u => u.risk === EnvironmentalRisk.CRITICAL).length,
-    [EnvironmentalRisk.HIGH]: units.filter(u => u.risk === EnvironmentalRisk.HIGH).length,
-    [EnvironmentalRisk.MEDIUM]: units.filter(u => u.risk === EnvironmentalRisk.MEDIUM).length,
-    [EnvironmentalRisk.LOW]: units.filter(u => u.risk === EnvironmentalRisk.LOW).length,
+    [EnvironmentalRisk.CRITICAL]: countRisk(units, EnvironmentalRisk.CRITICAL),
+    [EnvironmentalRisk.HIGH]: countRisk(units, EnvironmentalRisk.HIGH),
+    [EnvironmentalRisk.MEDIUM]: countRisk(units, EnvironmentalRisk.MEDIUM),
+    [EnvironmentalRisk.LOW]: countRisk(units, EnvironmentalRisk.LOW),
   };
 
   const totalAlerts = units.reduce((acc, u) => acc + u.alerts.length, 0);
-  const avgScore = Math.round(units.reduce((acc, u) => acc + u.currentScore, 0) / (units.length || 1));
 
   return (
     <div className="flex-1 overflow-auto p-8 space-y-8 scrollbar-hide">
@@ -48,7 +53,7 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
         <p className="text-sm text-slate-400">Gestão de riscos ambientais e conformidade ESG</p>
       </header>
 
-      <DemoNotice>Os cenários de risco (probabilidade e impacto) são ilustrativos. As contagens por nível de risco vêm das unidades cadastradas.</DemoNotice>
+      <DemoNotice>Os cenários de risco (probabilidade e impacto) são ilustrativos. As contagens por nível de risco vêm das unidades já avaliadas em vistoria.</DemoNotice>
 
       {/* KPIs */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -82,8 +87,8 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
         <GlassCard className="space-y-4">
           <h2 className="text-sm font-bold uppercase tracking-widest">Unidades por Nível de Risco</h2>
           <div className="space-y-2">
-            {[...units].sort((a, b) => a.currentScore - b.currentScore).map((unit) => {
-              const cfg = RISK_CONFIG[unit.risk];
+            {[...units].sort((a, b) => (evaluationOf(a)?.score ?? 101) - (evaluationOf(b)?.score ?? 101)).map((unit) => {
+              const cfg = configOf(unit);
               const RiskIcon = cfg.icon;
               return (
                 <button
@@ -105,7 +110,7 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className={cn('text-xl font-bold font-mono', cfg.color)}>{unit.currentScore}</p>
+                    <p className={cn('text-xl font-bold font-mono', cfg.color)}>{evaluationOf(unit)?.score ?? '—'}</p>
                     <p className="text-[9px] text-slate-500 font-mono">/100</p>
                   </div>
                   <ChevronRight size={14} className={cn('shrink-0', cfg.color)} />
@@ -157,11 +162,11 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
           {/* Ação rápida */}
           {selectedUnit && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-              <GlassCard className={cn('border', RISK_CONFIG[selectedUnit.risk].border, RISK_CONFIG[selectedUnit.risk].bg)}>
+              <GlassCard className={cn('border', configOf(selectedUnit).border, configOf(selectedUnit).bg)}>
                 <p className="text-[10px] font-mono text-slate-400 uppercase tracking-widest mb-2">Unidade Selecionada</p>
                 <p className="font-bold text-white uppercase">{selectedUnit.name}</p>
-                <p className={cn('text-2xl font-bold font-mono mt-1', RISK_CONFIG[selectedUnit.risk].color)}>
-                  Score: {selectedUnit.currentScore}/100
+                <p className={cn('text-2xl font-bold font-mono mt-1', configOf(selectedUnit).color)}>
+                  {evaluationOf(selectedUnit) ? `Score: ${evaluationOf(selectedUnit)!.score}/100` : 'Sem avaliação'}
                 </p>
                 {selectedUnit.lastDiagnostic && (
                   <p className="text-xs text-slate-400 mt-3 leading-relaxed">{selectedUnit.lastDiagnostic}</p>

@@ -4,9 +4,10 @@ import { UnitIntelligence, EnvironmentalRisk, AlertType, TechnicalSurvey } from 
 import { generateEnvironmentalDiagnostic } from './services/geminiService';
 import { fetchLatestSurvey } from './lib/surveys';
 import { describeBasis } from './lib/unitSummary';
+import { averageScore, countRisk } from './lib/evaluation';
 import { auth, loginWithGoogle, logout, db, testFirestoreConnection } from './lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { collection, query, where, onSnapshot, doc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { Sidebar } from './components/Sidebar';
 import { Landing } from './components/Landing';
 import { SurveyForm } from './components/SurveyForm';
@@ -187,6 +188,9 @@ export default function App() {
     }
   };
 
+  const highRisk = countRisk(units, EnvironmentalRisk.HIGH, EnvironmentalRisk.CRITICAL);
+  const avgScore = averageScore(units);
+
   const startSurveyForUnit = (unit: UnitIntelligence) => {
     setSelectedUnit(unit);
     setIsSurveyOpen(true);
@@ -305,9 +309,9 @@ export default function App() {
             <section className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 lg:gap-4 font-mono">
               <MetricCard title="Empresas" value={units.length.toString()} status={units.length ? 'Cadastradas' : 'Nenhuma ainda'} />
               <MetricCard title="Consumo Hídrico" value="—" status="Sem dados" />
-              <MetricCard title="Risco Amb." value={units.filter(u => u.risk === EnvironmentalRisk.HIGH || u.risk === EnvironmentalRisk.CRITICAL).length.toString()} status="Alto ou crítico" alert={units.some(u => u.risk === EnvironmentalRisk.HIGH || u.risk === EnvironmentalRisk.CRITICAL)} />
+              <MetricCard title="Risco Amb." value={highRisk.toString()} status="Alto ou crítico" alert={highRisk > 0} />
               <MetricCard title="Alertas" value={units.reduce((acc, u) => acc + u.alerts.length, 0).toString()} status="Ativos" alert={units.some(u => u.alerts.length > 0)} />
-              <MetricCard title="Score Médio" value={units.length ? `${Math.round(units.reduce((acc, u) => acc + u.currentScore, 0) / units.length)}/100` : '—'} status={units.length ? 'Média das unidades' : 'Sem dados'} />
+              <MetricCard title="Score Médio" value={avgScore === null ? '—' : `${avgScore}/100`} status={avgScore === null ? 'Nenhuma unidade avaliada' : 'Unidades avaliadas'} />
             </section>
             <section className="grid grid-cols-1 xl:grid-cols-3 gap-6">
               <div className="xl:col-span-2 overflow-hidden rounded-2xl border border-white/5">
@@ -388,13 +392,7 @@ export default function App() {
         <SurveyForm
           unit={selectedUnit}
           onClose={() => setIsSurveyOpen(false)}
-          onSuccess={async (newSurveyScore) => {
-            setIsSurveyOpen(false);
-            if (selectedUnit.id) {
-              const unitRef = doc(db, 'units', selectedUnit.id);
-              await updateDoc(unitRef, { currentScore: newSurveyScore });
-            }
-          }}
+          onSaved={() => setIsSurveyOpen(false)}
         />
       )}
       {isAddUnitOpen && (

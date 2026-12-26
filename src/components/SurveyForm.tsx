@@ -18,15 +18,17 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { TechnicalSurvey, UnitIntelligence, EnvironmentalRisk } from '../types';
 import { db, auth } from '../lib/firebase';
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, doc, writeBatch } from 'firebase/firestore';
 import { analyzeEvidenceImages, calculatePredictiveScore } from '../services/geminiService';
+import { finalRisk } from '../lib/evaluation';
+import { measure, missingAnswers, percent, type ScoredAnswers } from '../lib/surveyAnswers';
 
 import { cn } from '../lib/utils';
 
 interface SurveyFormProps {
   unit: UnitIntelligence;
   onClose: () => void;
-  onSuccess: (score: number) => void;
+  onSaved: () => void;
 }
 
 const STEPS = [
@@ -40,7 +42,51 @@ const STEPS = [
   { id: 8, label: 'Diagnóstico IA', icon: Sparkles, sub: 'Análise e recomendações' },
 ];
 
-export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
+const RISK_LABEL: Record<EnvironmentalRisk, string> = { LOW: 'Baixo', MEDIUM: 'Médio', HIGH: 'Alto', CRITICAL: 'Crítico' };
+
+/** Pergunta com opções. Nenhuma vem marcada: sem resposta é diferente de "não". */
+function Choice<T extends string | boolean>({ label, value, options, onChange }: {
+  label: string; value: T | null; options: { value: T; label: string }[]; onChange: (v: T) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm font-semibold text-slate-200">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((o) => (
+          <button
+            key={String(o.value)}
+            type="button"
+            aria-pressed={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={`rounded-xl border px-5 py-3 text-sm font-semibold transition-colors ${
+              value === o.value ? 'border-emerald-500 bg-emerald-500 text-[#04140D]' : 'border-white/15 bg-white/5 text-slate-300 hover:border-white/40'
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+const YES_NO = [{ value: true, label: 'Sim' }, { value: false, label: 'Não' }];
+
+function PercentField({ label, hint, value, onChange }: { label: string; hint: string; value: string; onChange: (v: string) => void }) {
+  const invalid = value.trim() !== '' && percent(value) === null;
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm font-semibold text-slate-200">{label} (0 a 100%)</span>
+      <span className="block text-xs text-slate-400">{hint}</span>
+      <input
+        type="number" min={0} max={100} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={invalid}
+        className="w-full bg-white/5 border border-white/10 rounded-xl p-4 text-2xl font-mono focus:ring-2 focus:ring-emerald-500 outline-none"
+      />
+      {invalid && <span className="block text-xs text-amber-300">Use um número de 0 a 100.</span>}
+    </label>
+  );
+}
+
+export function SurveyForm({ unit, onClose, onSaved }: SurveyFormProps) {
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState(1);
   const [images, setImages] = useState<string[]>([]);
@@ -48,20 +94,26 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [visionFailed, setVisionFailed] = useState(false);
 
-  const [formData, setFormData] = useState({
-    occupiedArea: '1000',
-    landscapeIntegrity: '80',
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  // Tudo começa sem resposta: o que ninguém preencheu não pode contar como ideal.
+  const [formData, setFormData] = useState<ScoredAnswers & {
+    occupiedArea: string; meterReading: string; wasteKG: string; kwhReading: string; peakDemand: string;
+    riskDetails: string; observations: string;
+  }>({
+    occupiedArea: '',
+    landscapeIntegrity: '',
     meterReading: '',
-    observedLeaks: false,
-    waterPressure: 'NORMAL' as 'LOW' | 'NORMAL' | 'HIGH',
-    wasteKG: '0',
-    segregationScore: '100',
-    hazardousWaste: false,
+    observedLeaks: null,
+    waterPressure: null,
+    wasteKG: '',
+    segregationScore: '',
+    hazardousWaste: null,
     kwhReading: '',
-    peakDemand: '0',
-    mainGridStable: true,
-    liability: false,
-    riskCategory: EnvironmentalRisk.LOW,
+    peakDemand: '',
+    mainGridStable: null,
+    liability: null,
+    riskCategory: null,
     riskDetails: '',
     observations: ''
   });
@@ -86,22 +138,22 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
     inspectorId: auth.currentUser?.uid ?? '',
     timestamp: new Date().toISOString(),
     territorial: {
-      occupiedArea: parseFloat(formData.occupiedArea),
-      landscapeIntegrity: parseInt(formData.landscapeIntegrity)
+      occupiedArea: measure(formData.occupiedArea),
+      landscapeIntegrity: percent(formData.landscapeIntegrity)
     },
     hydric: {
-      meterReading: parseFloat(formData.meterReading || '0'),
+      meterReading: measure(formData.meterReading),
       observedLeaks: formData.observedLeaks,
       waterPressure: formData.waterPressure
     },
     waste: {
-      volumeKG: parseFloat(formData.wasteKG),
-      segregationScore: parseInt(formData.segregationScore),
+      volumeKG: measure(formData.wasteKG),
+      segregationScore: percent(formData.segregationScore),
       hazardousWaste: formData.hazardousWaste
     },
     energy: {
-      kwhReading: parseFloat(formData.kwhReading || '0'),
-      peakDemand: parseFloat(formData.peakDemand),
+      kwhReading: measure(formData.kwhReading),
+      peakDemand: measure(formData.peakDemand),
       mainGridStable: formData.mainGridStable
     },
     risk: {
@@ -111,27 +163,40 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
     },
   });
 
-  // Calculada do que está preenchido agora, mesmo que a pessoa pule ou volte etapas.
-  const predictedScore = calculatePredictiveScore(buildSurvey()).total;
+  // A nota só existe quando todas as respostas que entram nela foram dadas.
+  const missing = missingAnswers(formData);
+  const score = missing.length === 0 ? calculatePredictiveScore(buildSurvey()).total : null;
 
   const handleSubmit = async () => {
     if (!auth.currentUser) return;
     setLoading(true);
+    setSaveFailed(false);
 
     const surveyData: TechnicalSurvey = {
       ...buildSurvey(),
       evidenceImages: images,
-      calculatedScore: predictedScore,
+      calculatedScore: score,
       aiDiagnostic: visionAnalysis ?? '',
       observations: formData.observations
     };
 
     try {
-      await addDoc(collection(db, 'surveys'), surveyData);
-      onSuccess(predictedScore);
+      // Grava a vistoria e a nota da unidade juntas: ou as duas, ou nenhuma.
+      const batch = writeBatch(db);
+      batch.set(doc(collection(db, 'surveys')), surveyData);
+      // Vistoria incompleta não muda a nota nem a cor da unidade.
+      if (score !== null && formData.riskCategory) {
+        batch.update(doc(db, 'units', unit.id), {
+          currentScore: score,
+          risk: finalRisk(score, formData.riskCategory),
+          lastSurveyAt: surveyData.timestamp,
+        });
+      }
+      await batch.commit();
+      onSaved();
     } catch (error) {
       console.error("Error saving survey:", error);
-    } finally {
+      setSaveFailed(true);
       setLoading(false);
     }
   };
@@ -255,13 +320,7 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                           onChange={(e) => setFormData({...formData, occupiedArea: e.target.value})}
                         />
                       </div>
-                      <div className="space-y-4">
-                        <div className="flex justify-between items-center text-sm font-bold uppercase tracking-widest text-gray-500">
-                          <label>Integridade da Paisagem</label>
-                          <span className="text-emerald-400 font-mono">{formData.landscapeIntegrity}%</span>
-                        </div>
-                        <input type="range" className="w-full h-1 bg-white/10 accent-emerald-500 appearance-none rounded-lg cursor-pointer" value={formData.landscapeIntegrity} onChange={(e) => setFormData({...formData, landscapeIntegrity: e.target.value})} />
-                      </div>
+                      <PercentField label="Integridade da paisagem" hint="100% = área preservada; 0% = totalmente degradada." value={formData.landscapeIntegrity} onChange={(v) => setFormData({...formData, landscapeIntegrity: v})} />
                    </div>
                  )}
 
@@ -282,26 +341,8 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                           </div>
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-4">
-                        <button 
-                          onClick={() => setFormData({...formData, observedLeaks: !formData.observedLeaks})}
-                          className={`p-5 rounded-xl border flex flex-col gap-3 transition-all ${
-                            formData.observedLeaks ? 'bg-rose-500/10 border-rose-500/50 text-rose-400' : 'bg-white/5 border-white/5 text-gray-500'
-                          }`}
-                        >
-                          <AlertTriangle size={20} className={formData.observedLeaks ? 'text-rose-500' : 'text-gray-700'} />
-                          <span className="text-[10px] font-bold uppercase tracking-widest">Vazamento Detectado</span>
-                        </button>
-                        <select 
-                           className="bg-white/5 border border-white/10 rounded-xl p-5 text-xs font-bold uppercase tracking-widest text-white outline-none focus:ring-1 focus:ring-emerald-500 appearance-none" 
-                           value={formData.waterPressure} 
-                           onChange={(e) => setFormData({...formData, waterPressure: e.target.value as any})}
-                        >
-                          <option value="LOW">Pressão: Baixa</option>
-                          <option value="NORMAL">Pressão: Normal</option>
-                          <option value="HIGH">Pressão: Alta</option>
-                        </select>
-                      </div>
+                      <Choice label="Há vazamento visível?" value={formData.observedLeaks} options={YES_NO} onChange={(v) => setFormData({...formData, observedLeaks: v})} />
+                      <Choice label="Pressão da água" value={formData.waterPressure} options={[{ value: 'LOW', label: 'Baixa' }, { value: 'NORMAL', label: 'Normal' }, { value: 'HIGH', label: 'Alta' }]} onChange={(v) => setFormData({...formData, waterPressure: v})} />
                    </div>
                  )}
 
@@ -311,22 +352,8 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                         <label className="stat-label">Geração de Resíduos (KG/dia)</label>
                         <input type="number" className="w-full bg-white/5 border border-white/10 rounded-xl p-4 text-2xl font-mono focus:ring-2 focus:ring-emerald-500 outline-none" value={formData.wasteKG} onChange={(e) => setFormData({...formData, wasteKG: e.target.value})} />
                       </div>
-                      <div className="space-y-4">
-                        <div className="flex justify-between items-center text-sm font-bold uppercase tracking-widest text-gray-500">
-                          <label>Segregação Efetiva</label>
-                          <span className="text-emerald-400 font-mono">{formData.segregationScore}%</span>
-                        </div>
-                        <input type="range" className="w-full h-1 bg-white/10 accent-emerald-500 appearance-none rounded-lg" value={formData.segregationScore} onChange={(e) => setFormData({...formData, segregationScore: e.target.value})} />
-                      </div>
-                      <button 
-                        onClick={() => setFormData({...formData, hazardousWaste: !formData.hazardousWaste})}
-                        className={`w-full p-5 rounded-xl border flex items-center gap-4 transition-all ${
-                          formData.hazardousWaste ? 'bg-amber-500/10 border-amber-500/50 text-amber-400' : 'bg-white/5 border-white/5 text-gray-500'
-                        }`}
-                      >
-                        <ShieldAlert size={20} className={formData.hazardousWaste ? 'text-amber-500' : 'text-gray-700'} />
-                        <span className="text-[10px] font-bold uppercase tracking-widest leading-none">Resíduos Perigosos / Tóxicos</span>
-                      </button>
+                      <PercentField label="Separação dos resíduos" hint="Quanto do resíduo é separado corretamente por tipo." value={formData.segregationScore} onChange={(v) => setFormData({...formData, segregationScore: v})} />
+                      <Choice label="Há resíduos perigosos?" value={formData.hazardousWaste} options={YES_NO} onChange={(v) => setFormData({...formData, hazardousWaste: v})} />
                    </div>
                  )}
 
@@ -336,50 +363,18 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                         <label className="stat-label">Medição Elétrica (kWh)</label>
                         <input type="number" className="w-full bg-white/5 border border-white/10 rounded-xl p-4 text-2xl font-mono focus:ring-2 focus:ring-emerald-500 outline-none" value={formData.kwhReading} onChange={(e) => setFormData({...formData, kwhReading: e.target.value})} />
                       </div>
-                      <div className="grid grid-cols-2 gap-4">
-                         <div className="space-y-2">
-                           <label className="stat-label">Pico kW</label>
-                           <input type="number" className="w-full bg-white/5 border border-white/10 rounded-xl p-4 text-sm font-mono outline-none focus:ring-1 focus:ring-emerald-500" value={formData.peakDemand} onChange={(e) => setFormData({...formData, peakDemand: e.target.value})} />
-                         </div>
-                         <button 
-                           onClick={() => setFormData({...formData, mainGridStable: !formData.mainGridStable})}
-                           className={`p-4 rounded-xl border flex items-center justify-center gap-3 transition-all mt-6 ${
-                             formData.mainGridStable ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
-                           }`}
-                         >
-                            <Zap size={16} />
-                            <span className="text-[10px] font-bold uppercase tracking-widest">Grade Estável</span>
-                         </button>
+                      <div className="space-y-2">
+                        <label className="stat-label">Pico kW</label>
+                        <input type="number" className="w-full bg-white/5 border border-white/10 rounded-xl p-4 text-sm font-mono outline-none focus:ring-1 focus:ring-emerald-500" value={formData.peakDemand} onChange={(e) => setFormData({...formData, peakDemand: e.target.value})} />
                       </div>
+                      <Choice label="A rede elétrica é estável?" value={formData.mainGridStable} options={YES_NO} onChange={(v) => setFormData({...formData, mainGridStable: v})} />
                    </div>
                  )}
 
                  {step === 6 && (
                    <div className="space-y-8">
-                      <div className="grid grid-cols-2 gap-3">
-                         {Object.values(EnvironmentalRisk).map(r => (
-                           <button 
-                             key={r}
-                             onClick={() => setFormData({...formData, riskCategory: r})}
-                             className={`p-4 border rounded-xl font-mono text-[9px] uppercase tracking-widest transition-all ${
-                               formData.riskCategory === r 
-                                ? 'bg-emerald-500 text-white border-emerald-500 shadow-lg shadow-emerald-500/10' 
-                                : 'bg-white/5 border-white/5 text-gray-500'
-                             }`}
-                           >
-                             Risco: {r}
-                           </button>
-                         ))}
-                      </div>
-                      <button 
-                         onClick={() => setFormData({...formData, liability: !formData.liability})}
-                         className={`w-full p-5 rounded-xl border flex items-center gap-4 transition-all ${
-                           formData.liability ? 'bg-rose-500/10 border-rose-500/50 text-rose-400' : 'bg-white/5 border-white/5 text-gray-500'
-                         }`}
-                      >
-                         <AlertTriangle size={20} className={formData.liability ? 'text-rose-500' : 'text-gray-700'} />
-                         <span className="text-[10px] font-bold uppercase tracking-widest">Inconformidade Legal / Passivo</span>
-                      </button>
+                      <Choice label="Nível de risco observado" value={formData.riskCategory} options={Object.values(EnvironmentalRisk).map((v) => ({ value: v, label: RISK_LABEL[v] }))} onChange={(v) => setFormData({...formData, riskCategory: v})} />
+                      <Choice label="Há inconformidade legal ou passivo ambiental?" value={formData.liability} options={YES_NO} onChange={(v) => setFormData({...formData, liability: v})} />
                       <textarea 
                         placeholder="Descrever matriz de risco identificada..."
                         className="w-full bg-white/5 border border-white/10 rounded-xl p-6 text-sm font-sans focus:ring-2 focus:ring-emerald-500 outline-none h-40 resize-none"
@@ -439,10 +434,23 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                              <Sparkles size={120} />
                           </div>
                           <p className="text-[10px] font-mono text-emerald-400 uppercase tracking-[0.2em] mb-4">Pontuação da vistoria</p>
-                          <div className="text-7xl font-bold bg-gradient-to-t from-emerald-500 to-white bg-clip-text text-transparent">
-                             {predictedScore}
-                          </div>
-                          <p className="text-[11px] text-gray-500 mt-6 font-mono uppercase tracking-widest">Matriz de Eficiência Territorial</p>
+                          {score !== null ? (
+                            <div className="text-7xl font-bold bg-gradient-to-t from-emerald-500 to-white bg-clip-text text-transparent">{score}</div>
+                          ) : (
+                            <div className="relative space-y-4 text-left">
+                              <p className="text-base font-semibold text-white">Sem nota: faltam {missing.length} {missing.length === 1 ? 'resposta' : 'respostas'}.</p>
+                              <ul className="space-y-2">
+                                {missing.map((m) => (
+                                  <li key={m.label}>
+                                    <button type="button" onClick={() => setStep(m.step)} className="text-sm text-emerald-300 underline underline-offset-4 hover:text-white">
+                                      {STEPS[m.step - 1].label}: {m.label}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                              <p className="text-xs text-slate-300">Você pode salvar assim, mas a nota e a cor da unidade não mudam. Depois de salva, a vistoria não pode ser editada.</p>
+                            </div>
+                          )}
                        </div>
 
                        <div className="w-full bg-white/2 border border-white/5 rounded-2xl p-8 space-y-6">
@@ -451,7 +459,7 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                               <button 
                                 onClick={async () => {
                                   setIsAnalyzing(true);
-                                  const context = `Vistoria de ${unit.name} - Risco: ${formData.riskCategory}. Vazamento: ${formData.observedLeaks ? 'Sim' : 'Não'}. ${formData.observations}`;
+                                  const context = `Vistoria de ${unit.name} - Risco: ${formData.riskCategory ? RISK_LABEL[formData.riskCategory] : 'não informado'}. Vazamento: ${formData.observedLeaks === null ? 'não informado' : formData.observedLeaks ? 'Sim' : 'Não'}. ${formData.observations}`;
                                   setVisionFailed(false);
                                   try {
                                     setVisionAnalysis(await analyzeEvidenceImages(images, context));
@@ -503,9 +511,7 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
              ) : <div />}
 
              <div className="flex items-center gap-4">
-                <p className="text-[10px] font-mono text-gray-600 line-clamp-1 max-w-[200px] hidden md:block">
-                   Validando parâmetros hídricos e espaciais...
-                </p>
+                {saveFailed && <p role="alert" className="max-w-[260px] text-xs text-amber-200">A vistoria não foi salva. Confira a internet e tente de novo; suas respostas continuam aqui.</p>}
                 {step < 8 ? (
                    <button 
                      onClick={() => {
@@ -522,7 +528,7 @@ export function SurveyForm({ unit, onClose, onSuccess }: SurveyFormProps) {
                      disabled={loading}
                      className="flex items-center gap-3 bg-emerald-500 text-white px-10 py-4 rounded-xl text-xs font-bold uppercase tracking-widest hover:bg-emerald-600 transition-all shadow-xl shadow-emerald-500/20 active:scale-95 disabled:opacity-50"
                    >
-                     {loading ? 'Sincronizando Mesh...' : 'Sinalizar Finalização'}
+                     {loading ? 'Salvando…' : score === null ? 'Salvar sem nota' : 'Salvar vistoria'}
                      <CheckCircle2 size={18} />
                    </button>
                 )}

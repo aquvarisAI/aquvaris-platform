@@ -16,6 +16,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
+import { averageScore, countRisk, evaluationOf, NOT_EVALUATED, riskFromScore, riskOf } from '../lib/evaluation';
 
 interface CompanyDashboardProps {
   units: UnitIntelligence[];
@@ -62,12 +63,13 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
     const matchesSearch =
       u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       u.address.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesRisk = filterRisk === 'all' || u.risk === filterRisk;
+    const matchesRisk = filterRisk === 'all' || riskOf(u) === filterRisk;
     return matchesSearch && matchesRisk;
   });
 
-  const avgScore = Math.round(units.reduce((acc, u) => acc + u.currentScore, 0) / (units.length || 1));
-  const criticalCount = units.filter((u) => u.risk === EnvironmentalRisk.CRITICAL || u.risk === EnvironmentalRisk.HIGH).length;
+  const avgScore = averageScore(units);
+  const avgRisk = avgScore === null ? null : riskFromScore(avgScore);
+  const criticalCount = countRisk(units, EnvironmentalRisk.CRITICAL, EnvironmentalRisk.HIGH);
   const totalAlerts = units.reduce((acc, u) => acc + u.alerts.length, 0);
 
   return (
@@ -91,7 +93,7 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           { label: 'Total de Unidades', value: units.length, sub: 'mapeadas', icon: Building2, color: 'text-emerald-400' },
-          { label: 'Score Médio', value: `${avgScore}/100`, sub: avgScore >= 70 ? 'Bom' : avgScore >= 50 ? 'Atenção' : 'Crítico', icon: Activity, color: avgScore >= 70 ? 'text-emerald-400' : avgScore >= 50 ? 'text-amber-400' : 'text-red-400' },
+          { label: 'Score Médio', value: avgScore === null ? '—' : `${avgScore}/100`, sub: avgRisk ? RISK_CONFIG[avgRisk].label : 'nenhuma avaliada', icon: Activity, color: avgRisk ? RISK_CONFIG[avgRisk].color : NOT_EVALUATED.color },
           { label: 'Alto Risco', value: criticalCount, sub: 'unidades', icon: ShieldAlert, color: criticalCount > 0 ? 'text-red-400' : 'text-emerald-400' },
           { label: 'Alertas Ativos', value: totalAlerts, sub: 'ocorrências', icon: Activity, color: totalAlerts > 0 ? 'text-amber-400' : 'text-emerald-400' },
         ].map((metric, i) => (
@@ -167,15 +169,9 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
             </motion.div>
           ) : (
             filtered.map((unit, i) => {
-              const risk = RISK_CONFIG[unit.risk];
+              const evaluation = evaluationOf(unit);
+              const risk = evaluation ? RISK_CONFIG[evaluation.risk] : { ...NOT_EVALUATED, icon: Shield };
               const RiskIcon = risk.icon;
-              const scoreColor =
-                unit.currentScore >= 70
-                  ? 'text-emerald-400'
-                  : unit.currentScore >= 50
-                  ? 'text-amber-400'
-                  : 'text-red-400';
-
               return (
                 <motion.div
                   key={unit.id}
@@ -212,8 +208,8 @@ export function CompanyDashboard({ units, onAddUnit, onSelectUnit }: CompanyDash
                     {/* Score */}
                     <div className="text-right hidden sm:block">
                       <p className="text-[9px] font-mono text-slate-500 uppercase tracking-widest">Score Ambiental</p>
-                      <p className={cn('text-2xl font-bold font-mono mt-0.5', scoreColor)}>
-                        {unit.currentScore}
+                      <p className={cn('text-2xl font-bold font-mono mt-0.5', risk.color)}>
+                        {evaluation?.score ?? '—'}
                         <span className="text-xs text-slate-600">/100</span>
                       </p>
                     </div>

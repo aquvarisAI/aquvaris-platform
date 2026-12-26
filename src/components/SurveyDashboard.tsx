@@ -14,11 +14,23 @@ import { motion, AnimatePresence } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
+import { NOT_EVALUATED, riskOf } from '../lib/evaluation';
 
 interface SurveyDashboardProps {
   units: UnitIntelligence[];
   onStartSurvey: (unit: UnitIntelligence) => void;
 }
+
+const RISK_BADGE: Record<EnvironmentalRisk, { label: string; style: string }> = {
+  LOW: { label: 'Baixo risco', style: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' },
+  MEDIUM: { label: 'Risco médio', style: 'bg-amber-500/10 text-amber-500 border-amber-500/20' },
+  HIGH: { label: 'Alto risco', style: 'bg-orange-500/10 text-orange-500 border-orange-500/20' },
+  CRITICAL: { label: 'Crítico', style: 'bg-red-500/10 text-red-500 border-red-500/20' },
+};
+const riskBadge = (unit: UnitIntelligence) => {
+  const risk = riskOf(unit);
+  return risk ? RISK_BADGE[risk] : { label: NOT_EVALUATED.label, style: cn(NOT_EVALUATED.bg, NOT_EVALUATED.color, NOT_EVALUATED.border) };
+};
 
 type FilterType = 'all' | 'processing' | 'pending';
 
@@ -179,12 +191,9 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
                     </div>
                     <div className={cn(
                       "px-2 py-0.5 rounded-[4px] text-[8px] font-mono uppercase tracking-widest border",
-                      unit.risk === EnvironmentalRisk.LOW ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 
-                      unit.risk === EnvironmentalRisk.MEDIUM ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' :
-                      'bg-red-500/10 text-red-500 border-red-500/20'
+                      riskBadge(unit).style
                     )}>
-                      {unit.risk === EnvironmentalRisk.LOW ? 'Baixo Risco' : 
-                       unit.risk === EnvironmentalRisk.MEDIUM ? 'Risco Médio' : 'Alto Risco'}
+                      {riskBadge(unit).label}
                     </div>
                   </div>
                   
@@ -335,12 +344,9 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
                     <div className="flex items-center gap-3 shrink-0">
                       <div className={cn(
                         "px-2 py-0.5 rounded text-[8px] font-mono uppercase tracking-widest border",
-                        unit.risk === EnvironmentalRisk.LOW ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 
-                        unit.risk === EnvironmentalRisk.MEDIUM ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' :
-                        'bg-red-500/10 text-red-500 border-red-500/20'
+                        riskBadge(unit).style
                       )}>
-                        {unit.risk === EnvironmentalRisk.LOW ? 'Baixo' : 
-                         unit.risk === EnvironmentalRisk.MEDIUM ? 'Médio' : 'Alto'}
+                        {riskBadge(unit).label}
                       </div>
                       <ChevronRight size={14} className="text-slate-600 group-hover:text-emerald-400 transition-colors" />
                     </div>
