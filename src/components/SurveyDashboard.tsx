@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Search as SearchIcon,
   Filter as FilterIcon,
@@ -12,13 +12,16 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
-import { UnitIntelligence, EnvironmentalRisk } from '../types';
+import { UnitIntelligence, EnvironmentalRisk, TechnicalSurvey } from '../types';
 import { cn } from '../lib/utils';
 import { NOT_EVALUATED, riskOf } from '../lib/evaluation';
+import { fetchSurveysOfUnits } from '../lib/surveys';
 
 interface SurveyDashboardProps {
   units: UnitIntelligence[];
   onStartSurvey: (unit: UnitIntelligence) => void;
+  /** Muda quando uma vistoria é aberta ou fechada, para a lista ser lida de novo. */
+  refreshKey?: boolean;
 }
 
 const RISK_BADGE: Record<EnvironmentalRisk, { label: string; style: string }> = {
@@ -32,24 +35,17 @@ const riskBadge = (unit: UnitIntelligence) => {
   return risk ? RISK_BADGE[risk] : { label: NOT_EVALUATED.label, style: cn(NOT_EVALUATED.bg, NOT_EVALUATED.color, NOT_EVALUATED.border) };
 };
 
-type FilterType = 'all' | 'processing' | 'pending';
+type FilterType = 'all' | 'completed' | 'incomplete';
 
-// Ainda não há consulta de todas as vistorias: a lista começa vazia em vez de mostrar exemplos.
-const INSPECTIONS: { tag: string; unit: string; date: string; status: string; score: string }[] = [];
+/** Vistoria incompleta é a que foi salva sem nota. */
+const statusOf = (s: TechnicalSurvey) => (typeof s.calculatedScore === 'number' ? 'completed' : 'incomplete');
 
-const STATUS_LABELS: Record<string, string> = {
-  processing: "Em Análise IA",
-  completed: "Finalizado",
-  pending: "Pendente",
+const STATUS: Record<'completed' | 'incomplete', { label: string; style: string }> = {
+  completed: { label: 'Completa', style: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' },
+  incomplete: { label: 'Incompleta', style: 'bg-amber-500/10 border-amber-500/20 text-amber-400' },
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  processing: "bg-blue-500/10 border-blue-500/20 text-blue-400",
-  completed: "bg-emerald-500/10 border-emerald-500/20 text-emerald-400",
-  pending: "bg-amber-500/10 border-amber-500/20 text-amber-400",
-};
-
-export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) {
+export function SurveyDashboard({ units, onStartSurvey, refreshKey }: SurveyDashboardProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filter, setFilter] = useState<FilterType>('all');
   const [isUnitModalOpen, setIsUnitModalOpen] = useState(false);
@@ -59,14 +55,23 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
     u.address.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const filteredInspections = INSPECTIONS.filter((inspection) => {
-    if (filter === 'processing') return inspection.status === 'processing';
-    if (filter === 'pending') return inspection.status === 'pending';
-    return true;
-  });
+  const [surveys, setSurveys] = useState<TechnicalSurvey[]>([]);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const unitIds = units.map((u) => u.id).join('|');
 
-  const processingCount = INSPECTIONS.filter(i => i.status === 'processing').length;
-  const pendingCount = INSPECTIONS.filter(i => i.status === 'pending').length;
+  useEffect(() => {
+    let current = true;
+    fetchSurveysOfUnits(unitIds ? unitIds.split('|') : [])
+      .then((found) => { if (current) { setSurveys(found); setLoadState('ready'); } })
+      .catch((err) => { console.error('[Aquvaris] Histórico de vistorias:', err); if (current) setLoadState('error'); });
+    return () => { current = false; };
+  }, [unitIds, refreshKey]);
+
+  const unitName = (id: string) => units.find((u) => u.id === id)?.name ?? 'Unidade';
+  const filteredInspections = surveys.filter((s) =>
+    (filter === 'all' || statusOf(s) === filter) && unitName(s.unitId).toLowerCase().includes(searchTerm.toLowerCase()));
+  const completedCount = surveys.filter((s) => statusOf(s) === 'completed').length;
+  const incompleteCount = surveys.length - completedCount;
 
   const handleSelectUnit = (unit: UnitIntelligence) => {
     setIsUnitModalOpen(false);
@@ -81,7 +86,7 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Vistoria Inteligente</h1>
             <p className="text-sm text-slate-400">
-              Gerenciamento de protocolos e auditorias ambientais IA
+              Vistorias das unidades cadastradas
             </p>
           </div>
 
@@ -118,56 +123,56 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
             </div>
           </GlassCard>
 
-          {/* Em Análise IA */}
+          {/* Completas */}
           <GlassCard 
-            onClick={() => setFilter(filter === 'processing' ? 'all' : 'processing')}
+            onClick={() => setFilter(filter === 'completed' ? 'all' : 'completed')}
             className={cn(
               "flex items-center gap-6 relative overflow-hidden cursor-pointer transition-all",
-              filter === 'processing' ? 'border-blue-500/40 bg-blue-500/5' : 'hover:border-blue-500/20'
+              filter === 'completed' ? 'border-blue-500/40 bg-blue-500/5' : 'hover:border-blue-500/20'
             )}
           >
             <div className={cn(
               "w-14 h-14 rounded-2xl flex items-center justify-center border transition-all",
-              filter === 'processing' 
+              filter === 'completed' 
                 ? 'bg-blue-500 text-white border-blue-500' 
                 : 'bg-blue-500/10 text-blue-400 border-blue-500/20'
             )}>
               <Activity size={28} />
             </div>
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-widest text-white">Em Análise IA</h3>
-              <p className="text-[10px] text-slate-500 font-mono mt-1">PROCESSAMENTO DE EVIDÊNCIAS</p>
-              {filter === 'processing' && (
+              <h3 className="text-sm font-bold uppercase tracking-widest text-white">Completas</h3>
+              <p className="text-[10px] text-slate-500 font-mono mt-1">VISTORIAS COM NOTA</p>
+              {filter === 'completed' && (
                 <p className="text-[9px] text-blue-400 font-mono mt-1">● FILTRO ATIVO</p>
               )}
             </div>
-            <p className="text-7xl absolute -right-4 -bottom-4 opacity-5 font-bold">{processingCount}</p>
+            <p className="text-7xl absolute -right-4 -bottom-4 opacity-5 font-bold">{completedCount}</p>
           </GlassCard>
 
-          {/* Pendentes */}
+          {/* Incompletas */}
           <GlassCard 
-            onClick={() => setFilter(filter === 'pending' ? 'all' : 'pending')}
+            onClick={() => setFilter(filter === 'incomplete' ? 'all' : 'incomplete')}
             className={cn(
               "flex items-center gap-6 relative overflow-hidden cursor-pointer transition-all",
-              filter === 'pending' ? 'border-amber-500/40 bg-amber-500/5' : 'hover:border-amber-500/20'
+              filter === 'incomplete' ? 'border-amber-500/40 bg-amber-500/5' : 'hover:border-amber-500/20'
             )}
           >
             <div className={cn(
               "w-14 h-14 rounded-2xl flex items-center justify-center border transition-all",
-              filter === 'pending' 
+              filter === 'incomplete' 
                 ? 'bg-amber-500 text-white border-amber-500' 
                 : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
             )}>
               <Clock size={28} />
             </div>
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-widest text-white">Pendentes</h3>
-              <p className="text-[10px] text-slate-500 font-mono mt-1">AGUARDANDO FINALIZAÇÃO</p>
-              {filter === 'pending' && (
+              <h3 className="text-sm font-bold uppercase tracking-widest text-white">Incompletas</h3>
+              <p className="text-[10px] text-slate-500 font-mono mt-1">SALVAS SEM NOTA</p>
+              {filter === 'incomplete' && (
                 <p className="text-[9px] text-amber-400 font-mono mt-1">● FILTRO ATIVO</p>
               )}
             </div>
-            <p className="text-7xl absolute -right-4 -bottom-4 opacity-5 font-bold">{pendingCount}</p>
+            <p className="text-7xl absolute -right-4 -bottom-4 opacity-5 font-bold">{incompleteCount}</p>
           </GlassCard>
         </section>
 
@@ -215,26 +220,23 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
           </div>
         </section>
 
-        {/* Protocolos Recentes */}
+        {/* Histórico */}
         <section className="space-y-4 pb-10">
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-4">
-              <h2 className="text-sm font-bold uppercase tracking-[0.2em] text-slate-500">Protocolos Recentes</h2>
+              <h2 className="text-sm font-bold uppercase tracking-[0.2em] text-slate-500">Histórico de vistorias</h2>
               {filter !== 'all' && (
                 <span className={cn(
                   "text-[9px] font-mono px-2 py-0.5 rounded border uppercase tracking-widest",
-                  filter === 'processing' ? 'text-blue-400 border-blue-500/20 bg-blue-500/10' : 'text-amber-400 border-amber-500/20 bg-amber-500/10'
+                  filter === 'completed' ? 'text-blue-400 border-blue-500/20 bg-blue-500/10' : 'text-amber-400 border-amber-500/20 bg-amber-500/10'
                 )}>
-                  {filter === 'processing' ? 'Em Análise IA' : 'Pendentes'} — {filteredInspections.length} resultado{filteredInspections.length !== 1 ? 's' : ''}
+                  {filter === 'completed' ? 'Completas' : 'Incompletas'} — {filteredInspections.length} resultado{filteredInspections.length !== 1 ? 's' : ''}
                 </span>
               )}
             </div>
-            <button 
-              onClick={() => setFilter('all')}
-              className="text-[10px] font-mono text-emerald-400 hover:underline"
-            >
-              {filter !== 'all' ? 'LIMPAR FILTRO' : 'VER HISTÓRICO COMPLETO'}
-            </button>
+            {filter !== 'all' && (
+              <button onClick={() => setFilter('all')} className="text-[10px] font-mono text-emerald-400 hover:underline">LIMPAR FILTRO</button>
+            )}
           </div>
 
           <AnimatePresence mode="wait">
@@ -248,12 +250,12 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
               {filteredInspections.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-16 text-slate-600 gap-3">
                   <CheckCircle2 size={32} />
-                  <p className="text-xs font-mono uppercase tracking-widest">Nenhum protocolo encontrado</p>
+                  <p className="text-xs font-mono uppercase tracking-widest">{loadState === 'loading' ? 'Carregando vistorias…' : loadState === 'error' ? 'Não foi possível carregar as vistorias. Recarregue a página.' : 'Nenhuma vistoria encontrada'}</p>
                 </div>
               ) : (
                 filteredInspections.map((survey, i) => (
                   <motion.div
-                    key={survey.tag}
+                    key={survey.id}
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: i * 0.05 }}
@@ -264,24 +266,21 @@ export function SurveyDashboard({ units, onStartSurvey }: SurveyDashboardProps) 
                         {i + 1}
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-white uppercase tracking-tight">{survey.unit}</p>
-                        <p className="text-[10px] text-slate-500 font-mono mt-0.5">{survey.tag} — {survey.date}</p>
+                        <p className="text-xs font-bold text-white uppercase tracking-tight">{unitName(survey.unitId)}</p>
+                        <p className="text-[10px] text-slate-500 font-mono mt-0.5">{new Date(survey.timestamp).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-10">
                       <div className="text-right">
-                        <p className="text-[9px] font-mono text-slate-500 uppercase tracking-widest">Nível de Eficiência</p>
-                        <p className="text-sm font-bold text-emerald-400">{survey.score}</p>
+                        <p className="text-[9px] font-mono text-slate-500 uppercase tracking-widest">Nota</p>
+                        <p className="text-sm font-bold text-emerald-400">{survey.calculatedScore ?? '—'}</p>
                       </div>
                       <div className={cn(
                         "px-3 py-1 rounded-md text-[9px] font-bold uppercase tracking-widest border",
-                        STATUS_COLORS[survey.status]
+                        STATUS[statusOf(survey)].style
                       )}>
-                        {STATUS_LABELS[survey.status]}
+                        {STATUS[statusOf(survey)].label}
                       </div>
-                      <button className="p-2 text-slate-500 hover:text-white transition-colors">
-                        <ChevronRight size={16} />
-                      </button>
                     </div>
                   </motion.div>
                 ))

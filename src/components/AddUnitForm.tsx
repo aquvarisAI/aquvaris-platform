@@ -110,7 +110,7 @@ export function AddUnitForm({ onClose, onSuccess, tenantId = null }: AddUnitForm
               <Building2 size={24} className="text-white" />
             </div>
             <div>
-              <h2 className="text-lg font-bold tracking-tight uppercase">Nova Empresa</h2>
+              <h2 className="text-lg font-bold tracking-tight uppercase">Nova unidade</h2>
               <p className="text-[10px] font-mono text-gray-500 uppercase tracking-widest leading-none mt-1">Mapeamento Territorial</p>
             </div>
           </div>

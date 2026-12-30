@@ -369,7 +369,7 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'surveys'     && <SurveyDashboard units={units} onStartSurvey={startSurveyForUnit} />}
+        {activeTab === 'surveys'     && <SurveyDashboard units={units} onStartSurvey={startSurveyForUnit} refreshKey={isSurveyOpen} />}
         {activeTab === 'units'       && <CompanyDashboard units={units} onAddUnit={() => setIsAddUnitOpen(true)} onSelectUnit={(unit) => { setSelectedUnit(unit); setActiveTab('surveys'); }} />}
         {activeTab === 'diagnostics' && <AIDashboard units={units} onStartSurvey={startSurveyForUnit} />}
         {activeTab === 'map'         && <IntelligentMap units={units} onSelectUnit={(unit) => { setSelectedUnit(unit); setActiveTab('units'); }} />}
