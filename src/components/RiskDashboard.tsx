@@ -9,6 +9,8 @@ import { countRisk, evaluationOf, NOT_EVALUATED, riskOf } from '../lib/evaluatio
 interface RiskDashboardProps {
   units: UnitIntelligence[];
   onStartSurvey: (unit: UnitIntelligence) => void;
+  /** Cenários com números de exemplo: só para a administradora, nunca para clientes. */
+  showExamples?: boolean;
 }
 
 const RISK_CONFIG: Record<EnvironmentalRisk, { label: string; color: string; bg: string; border: string; icon: any; score: string }> = {
@@ -33,7 +35,7 @@ const RISK_SCENARIOS = [
 
 import { DemoNotice } from './ui/DemoNotice';
 
-export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
+export function RiskDashboard({ units, onStartSurvey, showExamples = false }: RiskDashboardProps) {
   const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence | null>(null);
 
   const riskCounts = {
@@ -53,7 +55,7 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
         <p className="text-sm text-slate-400">Gestão de riscos ambientais e conformidade ESG</p>
       </header>
 
-      <DemoNotice>Os cenários de risco (probabilidade e impacto) são ilustrativos. As contagens por nível de risco vêm das unidades já avaliadas em vistoria.</DemoNotice>
+      {showExamples && <DemoNotice>Só você vê os cenários abaixo. Os cenários de risco (probabilidade e impacto) são ilustrativos. As contagens por nível de risco vêm das unidades já avaliadas em vistoria.</DemoNotice>}
 
       {/* KPIs */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -87,6 +89,7 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
         <GlassCard className="space-y-4">
           <h2 className="text-sm font-bold uppercase tracking-widest">Unidades por Nível de Risco</h2>
           <div className="space-y-2">
+            {units.length === 0 && <p className="text-sm text-slate-400">Nenhuma unidade cadastrada ainda.</p>}
             {[...units].sort((a, b) => (evaluationOf(a)?.score ?? 101) - (evaluationOf(b)?.score ?? 101)).map((unit) => {
               const cfg = configOf(unit);
               const RiskIcon = cfg.icon;
@@ -122,9 +125,8 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
 
         {/* Matriz de risco visual + cenários */}
         <div className="space-y-4">
-          {/* Matriz */}
-          <GlassCard className="space-y-4">
-            <h2 className="text-sm font-bold uppercase tracking-widest">Cenários de Risco</h2>
+          {showExamples && <GlassCard className="space-y-4">
+            <h2 className="text-sm font-bold uppercase tracking-widest">Cenários de Risco (exemplo)</h2>
             <div className="space-y-3">
               {RISK_SCENARIOS.map((scenario, i) => {
                 const riskScore = (scenario.probability * scenario.impact) / 100;
@@ -157,7 +159,7 @@ export function RiskDashboard({ units, onStartSurvey }: RiskDashboardProps) {
                 );
               })}
             </div>
-          </GlassCard>
+          </GlassCard>}
 
           {/* Ação rápida */}
           {selectedUnit && (

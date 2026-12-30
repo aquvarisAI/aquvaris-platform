@@ -375,7 +375,7 @@ export default function App() {
         {activeTab === 'map'         && <IntelligentMap units={units} onSelectUnit={(unit) => { setSelectedUnit(unit); setActiveTab('units'); }} />}
         {activeTab === 'hydric'      && <HydricDashboard units={units} />}
         {activeTab === 'waste'       && <WasteDashboard units={units} />}
-        {activeTab === 'risks'       && <RiskDashboard units={units} onStartSurvey={startSurveyForUnit} />}
+        {activeTab === 'risks'       && <RiskDashboard units={units} onStartSurvey={startSurveyForUnit} showExamples={accessStatus === 'admin'} />}
         {activeTab === 'reports' && accessStatus === 'admin' && <ReportsDashboard units={units} />}
         {activeTab === 'crm' && user && accessStatus === 'admin' && (
           <CRMKanban
