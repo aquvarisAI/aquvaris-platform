@@ -1,11 +1,15 @@
 // Testes das regras do Firestore no emulador.
 // Rodar: npm run test:rules  (precisa de Java e do emulador do Firebase)
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   initializeTestEnvironment, assertFails, assertSucceeds, type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, addDoc, collection, updateDoc, deleteDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, addDoc, collection, updateDoc, deleteDoc, serverTimestamp, getDocs, query, where, increment } from 'firebase/firestore';
+
+vi.mock('@google/genai', () => ({ GoogleGenAI: class { models = { generateContent: async () => ({
+  text: 'ok', usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 200, thoughtsTokenCount: 300 },
+}) }; } }));
 
 let env: RulesTestEnvironment;
 const ADMIN = { email: 'bpreschad@gmail.com', email_verified: true };
@@ -192,5 +196,92 @@ describe('empresas (tenant)', () => {
   });
   it('usuário comum não lista todas as unidades', async () => {
     await assertFails(getDocs(collection(as('alice'), 'units')));
+  });
+});
+
+describe('uso da IA por empresa', () => {
+  const M = '2026-12';
+  const add = (uid: string, scope: string, count: number, inp = 0, out = 0, month = M, token?: Record<string, unknown>) =>
+    setDoc(doc(as(uid, token), 'aiUsage', scope, 'months', month),
+      { count: increment(count), inputTokens: increment(inp), outputTokens: increment(out), updatedAt: serverTimestamp() }, { merge: true });
+  const seed = (scope: string, count: number, limit?: number) => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'aiUsage', scope, 'months', M), { count, inputTokens: 10, outputTokens: 10, updatedAt: serverTimestamp() });
+    if (limit !== undefined) await setDoc(doc(ctx.firestore(), 'aiLimits', scope), { limit });
+  });
+
+  it('conta de um em um e registra tokens; colegas dividem o mesmo contador', async () => {
+    await assertSucceeds(add('slm1', 't_slm', 1));
+    await assertSucceeds(add('slm1', 't_slm', 0, 900, 500));
+    await assertSucceeds(add('slm2', 't_slm', 1));
+    await assertSucceeds(add('alice', 'u_alice', 1));
+  });
+  it('não usa nem lê a conta de outra empresa', async () => {
+    await assertFails(add('alice', 't_slm', 1));
+    await assertFails(add('slm1', 'u_slm1', 1));
+    await assertFails(getDoc(doc(as('alice'), 'aiUsage', 't_slm', 'months', M)));
+    await assertFails(getDoc(doc(as('alice'), 'aiLimits', 't_slm')));
+    await assertSucceeds(getDoc(doc(as('slm1'), 'aiUsage', 't_slm', 'months', M)));
+  });
+  it('pendente e visitante não usam', async () => {
+    await assertFails(add('carol', 'u_carol', 1));
+    await assertFails(setDoc(doc(as(), 'aiUsage', 'u_x', 'months', M), { count: 1, inputTokens: 0, outputTokens: 0, updatedAt: serverTimestamp() }));
+  });
+  it('ninguém diminui, zera, pula nem apaga', async () => {
+    await seed('t_slm', 5);
+    await assertFails(add('slm1', 't_slm', -1));
+    await assertFails(add('slm1', 't_slm', 2));
+    await assertFails(add('slm1', 't_slm', 0, -5, 0));
+    await assertFails(add('slm1', 't_slm', 1, 5, 5));
+    await assertFails(setDoc(doc(as('slm1'), 'aiUsage', 't_slm', 'months', M), { count: 0, inputTokens: 0, outputTokens: 0, updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(as('slm1'), 'aiUsage', 't_slm', 'months', M)));
+  });
+  it('para no limite padrão de 100 e no limite definido', async () => {
+    await seed('t_slm', 99);
+    await assertSucceeds(add('slm1', 't_slm', 1));
+    await assertFails(add('slm1', 't_slm', 1));
+    await assertSucceeds(add('slm1', 't_slm', 0, 5, 5)); // tokens da última análise ainda entram
+    await seed('t_slm', 3, 3);
+    await assertFails(add('slm1', 't_slm', 1));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'aiLimits', 'u_alice'), { limit: 0 }));
+    await assertFails(add('alice', 'u_alice', 1));
+  });
+  it('só a admin define limite, dentro da faixa; ela mesma não tem limite', async () => {
+    const limit = (db: any, value: unknown) => setDoc(doc(db, 'aiLimits', 't_slm'), { limit: value, updatedAt: serverTimestamp() });
+    await assertSucceeds(limit(as('admin', ADMIN), 250));
+    await assertFails(limit(as('admin', ADMIN), -1));
+    await assertFails(limit(as('admin', ADMIN), 1.5));
+    await assertFails(limit(as('slm1'), 9999));
+    await seed('u_admin', 500);
+    await assertSucceeds(add('admin', 'u_admin', 1, 0, 0, M, ADMIN));
+  });
+
+  // O servidor de verdade contra o banco de teste, com o Gemini simulado.
+  it('a função da IA conta, registra tokens e bloqueia no limite', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'chave-ficticia');
+    vi.stubEnv('FIREBASE_PROJECT_ID', 'aquvaris-rules-test');
+    vi.stubEnv('FIRESTORE_DATABASE_ID', '(default)');
+    const { default: handler } = await import('../api/gemini');
+    const part = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    const token = `${part({ alg: 'none', typ: 'JWT' })}.${part({
+      iss: 'https://securetoken.google.com/aquvaris-rules-test', aud: 'aquvaris-rules-test', sub: 'slm1', user_id: 'slm1',
+      iat: now, exp: now + 3600, auth_time: now, firebase: { sign_in_provider: 'google.com', identities: {} },
+    })}.`;
+    const ask = async () => {
+      let code = 0; const res: any = { setHeader() {}, status(c: number) { code = c; return res; }, json() {} };
+      await handler({ method: 'POST', headers: { authorization: `Bearer ${token}` }, body: { kind: 'analysis', preset: 'water' } } as any, res);
+      return code;
+    };
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'aiLimits', 't_slm'), { limit: 3 }));
+    expect(await ask()).toBe(200);
+    expect(await ask()).toBe(200);
+    // três pedidos ao mesmo tempo para uma única vaga
+    expect((await Promise.all([ask(), ask(), ask()])).filter((c) => c === 200)).toHaveLength(1);
+    expect(await ask()).toBe(429);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+      const saved = (await getDoc(doc(ctx.firestore(), 'aiUsage', 't_slm', 'months', month))).data();
+      expect(saved).toMatchObject({ count: 3, inputTokens: 2700, outputTokens: 1500 });
+    });
   });
 });

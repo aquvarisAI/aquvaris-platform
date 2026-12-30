@@ -7,7 +7,7 @@ export type DiagnosisState =
   | { status: 'idle' }
   | { status: 'loading'; unitName: string }
   | { status: 'no-data'; unitName: string }
-  | { status: 'error'; unitName: string }
+  | { status: 'error'; unitName: string; reason: string }
   | { status: 'done'; unitName: string; basis: string[]; at: string; result: DiagnosticResult };
 
 interface AIDiagnosisProps {
@@ -61,7 +61,7 @@ export function AIDiagnosis({ state, hasUnits, onExecute }: AIDiagnosisProps) {
         {state.status === 'error' && (
           <div className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-100">
             <AlertTriangle size={18} className="shrink-0 text-amber-400" aria-hidden="true" />
-            <p><strong>A análise não foi feita.</strong> A IA não respondeu agora. Tente de novo em alguns minutos; seus dados continuam salvos.</p>
+            <p><strong>A análise não foi feita.</strong> {state.reason} Seus dados continuam salvos.</p>
           </div>
         )}
         {state.status === 'done' && (

@@ -10,6 +10,7 @@ import {
 import type { User } from 'firebase/auth';
 import { collection, getDocs, orderBy, query } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { AIUsagePanel } from './AIUsagePanel';
 
 interface ContactRequest {
   id: string; name: string; company: string; role?: string; email: string;
@@ -118,6 +119,8 @@ export function AdminPanel({ currentUser, onClose }: Props) {
             </div>
           ))}
         </div>
+
+        {!loading && <AIUsagePanel requests={requests} />}
 
         <datalist id="aquvaris-companies">
           {companies.map(([id, name]) => <option key={id} value={name} />)}

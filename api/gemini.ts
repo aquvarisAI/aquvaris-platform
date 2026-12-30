@@ -16,6 +16,7 @@
  *      bater, a leitura é negada. Não precisa de conta de serviço.
  *   3. O prompt é montado aqui, não no navegador: ninguém consegue usar este
  *      endpoint para fazer perguntas arbitrárias ao Gemini na sua cota.
+ *   4. Cada empresa tem um limite de análises por mês (aiLimits, aiUsage).
  *
  * Variáveis de ambiente (Vercel → Settings → Environment Variables):
  *   GEMINI_API_KEY          (obrigatória)
@@ -31,6 +32,14 @@ const MODEL = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
 const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'gen-lang-client-0303955922';
 const DATABASE_ID =
   process.env.FIRESTORE_DATABASE_ID || 'ai-studio-d8274490-2405-4936-9322-cfc7a0ad7bb2';
+
+const DOCS = `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
+// O emulador do Firebase define esta variável nos testes; em produção ela não existe.
+const FIRESTORE_URL = process.env.FIRESTORE_EMULATOR_HOST
+  ? `http://${process.env.FIRESTORE_EMULATOR_HOST}` : 'https://firestore.googleapis.com';
+
+/** Análises por mês para cada empresa, quando a admin não definiu outro valor. */
+const DEFAULT_LIMIT = 100;
 
 const MAX_IMAGES = 4;
 // Vercel limita o corpo da requisição a 4,5 MB: 4 imagens × 1 MB cabem com folga
@@ -67,20 +76,88 @@ function uidFromToken(token: string): string | null {
   }
 }
 
+/** Quem está pedindo e em qual conta de uso a análise entra. */
+interface Caller { scope: string; isAdmin: boolean }
+
+const firestore = (path: string, token: string, init: { method?: string; body?: string } = {}) =>
+  fetch(`${FIRESTORE_URL}/v1/${DOCS}${path}`, { ...init, headers: { Authorization: `Bearer ${token}` } });
+
 /** Confirma que o token é válido e que o usuário está aprovado. */
-async function isApprovedUser(token: string): Promise<boolean> {
+async function getCaller(token: string): Promise<Caller | null> {
   const uid = uidFromToken(token);
-  if (!uid) return false;
+  if (!uid) return null;
+  const r = await firestore(`/accessRequests/${uid}`, token);
+  if (!r.ok) return null;
+  const { fields } = (await r.json()) as { fields?: Record<string, { stringValue?: string }> };
+  if (fields?.status?.stringValue !== 'approved') return null;
+  const tenant = fields.tenantId?.stringValue;
+  return { scope: tenant ? `t_${tenant}` : `u_${uid}`, isAdmin: fields.role?.stringValue === 'admin' };
+}
 
-  const url =
-    `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}` +
-    `/databases/${DATABASE_ID}/documents/accessRequests/${uid}`;
+// ── Uso por empresa ────────────────────────────────────────────────────────
+// A análise é contada ANTES de chamar o Gemini. Se a contagem falhar, a IA não
+// é chamada: é melhor não responder do que gastar sem controle.
+// As regras do banco só deixam o contador subir, e só até o limite.
+const currentMonth = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
 
-  const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!r.ok) return false;
+async function readInt(path: string, field: string, token: string, missing: number): Promise<number> {
+  const r = await firestore(path, token);
+  if (r.status === 404) return missing;
+  if (!r.ok) throw new Error(`Leitura de uso recusada (${r.status})`);
+  const doc = (await r.json()) as { fields?: Record<string, { integerValue?: string }> };
+  return Number(doc.fields?.[field]?.integerValue ?? missing);
+}
 
-  const doc = (await r.json()) as { fields?: { status?: { stringValue?: string } } };
-  return doc.fields?.status?.stringValue === 'approved';
+function addUsage(caller: Caller, month: string, token: string, add: { count: number; inputTokens: number; outputTokens: number }) {
+  return firestore(':commit', token, {
+    method: 'POST',
+    body: JSON.stringify({
+      writes: [{
+        update: { name: `${DOCS}/aiUsage/${caller.scope}/months/${month}`, fields: {} },
+        updateMask: { fieldPaths: [] },
+        updateTransforms: [
+          ...Object.entries(add).map(([fieldPath, n]) => ({ fieldPath, increment: { integerValue: String(n) } })),
+          { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+        ],
+      }],
+    }),
+  });
+}
+
+/** Espera curta e variável, para pedidos simultâneos da mesma empresa não colidirem de novo. */
+const pause = (attempt: number) => new Promise((done) => setTimeout(done, 100 * 2 ** attempt * (0.5 + Math.random())));
+
+/** Registra os tokens depois da resposta, insistindo se outro pedido estiver gravando. */
+async function recordTokens(caller: Caller, month: string, token: string, inputTokens: number, outputTokens: number) {
+  let status: number | string = 'sem conexão';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await pause(attempt);
+    const r = await addUsage(caller, month, token, { count: 0, inputTokens, outputTokens }).catch(() => null);
+    if (r?.ok) return;
+    if (!r) break; // sem resposta não se sabe se gravou: repetir poderia contar em dobro
+    status = r.status;
+  }
+  console.error('[aquvaris/api/gemini] tokens não registrados', caller.scope, month, status);
+}
+
+/** Reserva uma análise. Devolve false quando o limite do mês acabou. */
+async function reserve(caller: Caller, month: string, token: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await pause(attempt);
+    if (!caller.isAdmin) {
+      const [used, limit] = await Promise.all([
+        readInt(`/aiUsage/${caller.scope}/months/${month}`, 'count', token, 0),
+        readInt(`/aiLimits/${caller.scope}`, 'limit', token, DEFAULT_LIMIT),
+      ]);
+      if (used >= limit) return false;
+    }
+    const r = await addUsage(caller, month, token, { count: 1, inputTokens: 0, outputTokens: 0 });
+    if (r.ok) return true;
+    // 409: outra análise ao mesmo tempo. 403: o limite pode ter acabado entre a leitura e a gravação.
+    if (r.status !== 409 && r.status !== 403) break;
+  }
+  throw new Error('Não foi possível registrar o uso');
 }
 
 /** Converte "data:image/png;base64,AAAA" em { mimeType, data }. */
@@ -188,13 +265,13 @@ export default async function handler(req: Req, res: Res) {
   const token = typeof auth === 'string' && auth.startsWith('Bearer ') ? auth.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'Login necessário' });
 
+  let caller: Caller | null;
   try {
-    if (!(await isApprovedUser(token))) {
-      return res.status(403).json({ error: 'Acesso não aprovado' });
-    }
+    caller = await getCaller(token);
   } catch {
     return res.status(503).json({ error: 'Não foi possível verificar o acesso' });
   }
+  if (!caller) return res.status(403).json({ error: 'Acesso não aprovado' });
 
   let body: any;
   try {
@@ -202,43 +279,49 @@ export default async function handler(req: Req, res: Res) {
   } catch {
     return res.status(400).json({ error: 'Pedido inválido' });
   }
-  const ai = new GoogleGenAI({ apiKey });
+
+  // Primeiro monta o pedido: um pedido inválido não consome análise.
+  let contents: string | { parts: Part[] };
+  if (body.kind === 'diagnostic') {
+    contents = buildDiagnosticPrompt(body);
+  } else if (body.kind === 'analysis') {
+    const preset = typeof body.preset === 'string' && Object.hasOwn(PRESETS, body.preset) ? PRESETS[body.preset] : null;
+    if (!preset) return res.status(400).json({ error: 'Análise inválida' });
+    contents = buildAnalysisPrompt(body, preset);
+  } else if (body.kind === 'evidence') {
+    const raw: unknown[] = Array.isArray(body.images) ? body.images.slice(0, MAX_IMAGES) : [];
+    const images = raw.map(parseDataUrl).filter((x): x is { mimeType: string; data: string } => !!x);
+    if (!images.length) return res.status(400).json({ error: 'Nenhuma imagem válida' });
+    contents = { parts: [{ text: EVIDENCE_PROMPT(str(body.context)) }, ...images.map((img) => ({ inlineData: img }))] };
+  } else {
+    return res.status(400).json({ error: 'kind inválido' });
+  }
+
+  const month = currentMonth();
+  try {
+    if (!(await reserve(caller, month, token))) {
+      return res.status(429).json({ code: 'monthly_limit', error: 'Limite de análises do mês atingido' });
+    }
+  } catch (err) {
+    console.error('[aquvaris/api/gemini] uso', err);
+    return res.status(503).json({ error: 'Não foi possível registrar o uso' });
+  }
 
   try {
-    if (body.kind === 'diagnostic') {
-      const response = await ai.models.generateContent({
-        model: MODEL,
-        contents: buildDiagnosticPrompt(body),
-        config: { responseMimeType: 'application/json' },
-      });
-      return res.status(200).json(parseDiagnostic(response.text ?? ''));
-    }
+    const response = await new GoogleGenAI({ apiKey }).models.generateContent({
+      model: MODEL,
+      contents,
+      ...(body.kind === 'diagnostic' ? { config: { responseMimeType: 'application/json' } } : {}),
+    });
 
-    if (body.kind === 'analysis') {
-      const preset = typeof body.preset === 'string' && Object.hasOwn(PRESETS, body.preset) ? PRESETS[body.preset] : null;
-      if (!preset) return res.status(400).json({ error: 'Análise inválida' });
-      const response = await ai.models.generateContent({ model: MODEL, contents: buildAnalysisPrompt(body, preset) });
-      const text = response.text?.trim();
-      if (!text) throw new Error('Resposta vazia da IA');
-      return res.status(200).json({ text });
-    }
+    const u = response.usageMetadata;
+    await recordTokens(caller, month, token,
+      u?.promptTokenCount ?? 0, (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0));
 
-    if (body.kind === 'evidence') {
-      const raw: unknown[] = Array.isArray(body.images) ? body.images.slice(0, MAX_IMAGES) : [];
-      const images = raw.map(parseDataUrl).filter((x): x is { mimeType: string; data: string } => !!x);
-      if (!images.length) return res.status(400).json({ error: 'Nenhuma imagem válida' });
-
-      const parts: Part[] = [
-        { text: EVIDENCE_PROMPT(str(body.context)) },
-        ...images.map((img) => ({ inlineData: img })),
-      ];
-      const response = await ai.models.generateContent({ model: MODEL, contents: { parts } });
-      const text = response.text?.trim();
-      if (!text) throw new Error('Resposta vazia da IA');
-      return res.status(200).json({ text });
-    }
-
-    return res.status(400).json({ error: 'kind inválido' });
+    if (body.kind === 'diagnostic') return res.status(200).json(parseDiagnostic(response.text ?? ''));
+    const text = response.text?.trim();
+    if (!text) throw new Error('Resposta vazia da IA');
+    return res.status(200).json({ text });
   } catch (err) {
     console.error('[aquvaris/api/gemini]', err);
     return res.status(502).json({ error: 'Falha ao consultar o Gemini' });

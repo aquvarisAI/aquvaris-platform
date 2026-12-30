@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Sparkles, BrainCircuit, Loader2, ChevronRight, AlertTriangle, CheckCircle2, Activity, Droplets, Trash2, Shield } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
@@ -7,11 +7,14 @@ import { cn } from '../lib/utils';
 import { evaluationOf, NOT_EVALUATED, riskOf } from '../lib/evaluation';
 import { fetchLatestSurvey } from '../lib/surveys';
 import { describeBasis } from '../lib/unitSummary';
-import { analyzeUnit, type AnalysisPreset } from '../services/geminiService';
+import { fetchAIUsage, type AIUsage } from '../lib/aiUsage';
+import { aiFailureReason, analyzeUnit, type AnalysisPreset } from '../services/geminiService';
 
 interface AIDashboardProps {
   units: UnitIntelligence[];
   onStartSurvey: (unit: UnitIntelligence) => void;
+  /** Conta de uso da pessoa logada; null para a administradora, que não tem limite. */
+  usageScope: string | null;
 }
 
 const PROMPTS: { id: AnalysisPreset; label: string; icon: typeof Droplets }[] = [
@@ -28,16 +31,23 @@ const RISK_COLOR: Record<EnvironmentalRisk, string> = {
   [EnvironmentalRisk.CRITICAL]: 'text-red-400',
 };
 
-export function AIDashboard({ units, onStartSurvey }: AIDashboardProps) {
+export function AIDashboard({ units, onStartSurvey, usageScope }: AIDashboardProps) {
   const [selectedUnit, setSelectedUnit] = useState<UnitIntelligence | null>(null);
   const [response, setResponse] = useState<string | null>(null);
   const [basis, setBasis] = useState<string[]>([]);
-  const [failed, setFailed] = useState(false);
-  const [noData, setNoData] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [usage, setUsage] = useState<AIUsage | null>(null);
+
+  // Relido depois de cada análise, para o saldo mostrado estar certo.
+  useEffect(() => {
+    if (!usageScope || loading) return;
+    fetchAIUsage(usageScope).then(setUsage).catch((err) => console.error('[Aquvaris] Uso da IA:', err));
+  }, [usageScope, loading]);
+  const [noData, setNoData] = useState(false);
   const [activePrompt, setActivePrompt] = useState<AnalysisPreset | null>(null);
 
-  const reset = () => { setResponse(null); setFailed(false); setNoData(false); };
+  const reset = () => { setResponse(null); setFailed(null); setNoData(false); };
 
   const ask = async (preset: AnalysisPreset) => {
     if (!selectedUnit) return;
@@ -53,7 +63,7 @@ export function AIDashboard({ units, onStartSurvey }: AIDashboardProps) {
       setResponse(await analyzeUnit(selectedUnit, survey, preset));
     } catch (err) {
       console.error('[Aquvaris] Análise com IA falhou:', err);
-      setFailed(true);
+      setFailed(aiFailureReason(err));
     } finally {
       setLoading(false);
     }
@@ -67,6 +77,11 @@ export function AIDashboard({ units, onStartSurvey }: AIDashboardProps) {
           <h1 className="text-2xl font-bold tracking-tight">Aquvaris AI</h1>
           <p className="text-sm text-slate-400">Análises dos dados cadastrados de cada unidade. As respostas são geradas por IA (Google Gemini) e precisam de conferência.</p>
         </div>
+        {usage && (
+          <p className="shrink-0 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-xs text-slate-300">
+            <strong className="text-white">{usage.count}</strong> de {usage.limit} análises usadas neste mês
+          </p>
+        )}
       </header>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -144,7 +159,7 @@ export function AIDashboard({ units, onStartSurvey }: AIDashboardProps) {
             {failed && !loading && (
               <div key="failed" role="alert" className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-100">
                 <AlertTriangle size={18} className="shrink-0 text-amber-400" aria-hidden="true" />
-                <p><strong>A análise não foi feita.</strong> A IA não respondeu agora. Tente de novo em alguns minutos.</p>
+                <p><strong>A análise não foi feita.</strong> {failed}</p>
               </div>
             )}
 

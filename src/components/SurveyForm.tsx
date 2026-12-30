@@ -19,7 +19,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { TechnicalSurvey, UnitIntelligence, EnvironmentalRisk } from '../types';
 import { db, auth } from '../lib/firebase';
 import { collection, doc, writeBatch } from 'firebase/firestore';
-import { analyzeEvidenceImages, calculatePredictiveScore } from '../services/geminiService';
+import { aiFailureReason, analyzeEvidenceImages, calculatePredictiveScore } from '../services/geminiService';
 import { finalRisk } from '../lib/evaluation';
 import { measure, missingAnswers, percent, type ScoredAnswers } from '../lib/surveyAnswers';
 
@@ -92,7 +92,7 @@ export function SurveyForm({ unit, onClose, onSaved }: SurveyFormProps) {
   const [images, setImages] = useState<string[]>([]);
   const [visionAnalysis, setVisionAnalysis] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [visionFailed, setVisionFailed] = useState(false);
+  const [visionFailed, setVisionFailed] = useState<string | null>(null);
 
   const [saveFailed, setSaveFailed] = useState(false);
 
@@ -460,13 +460,13 @@ export function SurveyForm({ unit, onClose, onSaved }: SurveyFormProps) {
                                 onClick={async () => {
                                   setIsAnalyzing(true);
                                   const context = `Vistoria de ${unit.name} - Risco: ${formData.riskCategory ? RISK_LABEL[formData.riskCategory] : 'não informado'}. Vazamento: ${formData.observedLeaks === null ? 'não informado' : formData.observedLeaks ? 'Sim' : 'Não'}. ${formData.observations}`;
-                                  setVisionFailed(false);
+                                  setVisionFailed(null);
                                   try {
                                     setVisionAnalysis(await analyzeEvidenceImages(images, context));
                                   } catch (err) {
                                     console.error('[Aquvaris] Análise das fotos falhou:', err);
                                     setVisionAnalysis(null);
-                                    setVisionFailed(true);
+                                    setVisionFailed(aiFailureReason(err));
                                   } finally {
                                     setIsAnalyzing(false);
                                   }
@@ -480,7 +480,7 @@ export function SurveyForm({ unit, onClose, onSaved }: SurveyFormProps) {
 
                            <div className="min-h-[140px] flex items-center justify-center">
                               {visionFailed ? (
-                                <p role="alert" className="text-sm text-amber-200 text-center px-6"><strong>As fotos não foram analisadas.</strong> A IA não respondeu. Você pode salvar a vistoria assim mesmo.</p>
+                                <p role="alert" className="text-sm text-amber-200 text-center px-6"><strong>As fotos não foram analisadas.</strong> {visionFailed} Você pode salvar a vistoria assim mesmo.</p>
                               ) : visionAnalysis ? (
                                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-emerald-100/70 leading-loose italic text-center px-6">
                                    "{visionAnalysis}"

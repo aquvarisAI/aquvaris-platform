@@ -1,3 +1,4 @@
+// Versão 4 (dez/2026): limite e contagem de uso da IA por empresa.
 // Versão 3 (dez/2026): unidades por empresa (tenantId), admin vê tudo,
 // histórico de resíduos. Versão 2: vistorias só em unidade acessível,
 // campo anti-robô no formulário e limite de tamanho no histórico importado.
@@ -142,6 +143,55 @@ service cloud.firestore {
         canAccessUnit(get(/databases/$(database)/documents/units/$(resource.data.unitId)).data)
       ));
       allow update, delete: if false;
+    }
+
+    // ── Uso da IA por empresa ────────────────────────────
+    // Quem consome é a empresa; sem empresa, a própria pessoa.
+    function myAiScope() {
+      return myTenant() != null ? 't_' + myTenant() : 'u_' + request.auth.uid;
+    }
+    // Limite mensal de análises: só a admin define. Sem documento, vale 100.
+    match /aiLimits/{scope} {
+      allow get: if isAdmin() || (isApproved() && scope == myAiScope());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+                    && request.resource.data.keys().hasOnly(['limit', 'updatedAt'])
+                    && request.resource.data.limit is int
+                    && request.resource.data.limit >= 0 && request.resource.data.limit <= 10000;
+      allow delete: if false;
+    }
+    // Contador do mês. Só sobe, de um em um, e para no limite: ninguém zera nem diminui.
+    match /aiUsage/{scope}/months/{month} {
+      function aiLimit() {
+        return exists(/databases/$(database)/documents/aiLimits/$(scope))
+          ? get(/databases/$(database)/documents/aiLimits/$(scope)).data.limit : 100;
+      }
+      function isValidUsage(data) {
+        return data.keys().hasOnly(['count', 'inputTokens', 'outputTokens', 'updatedAt'])
+          && data.count is int && data.inputTokens is int && data.outputTokens is int
+          && data.updatedAt == request.time;
+      }
+      function mine() {
+        return isApproved() && scope == myAiScope() && isValidUsage(request.resource.data);
+      }
+      allow get: if isAdmin() || (isApproved() && scope == myAiScope());
+      allow create: if mine()
+                    && month.matches('^20[0-9][0-9]-(0[1-9]|1[0-2])$')
+                    && request.resource.data.count == 1
+                    && request.resource.data.inputTokens == 0 && request.resource.data.outputTokens == 0
+                    && (isAdmin() || aiLimit() >= 1);
+      allow update: if mine() && (
+        // reserva de uma análise, antes de chamar a IA
+        (request.resource.data.count == resource.data.count + 1
+          && request.resource.data.inputTokens == resource.data.inputTokens
+          && request.resource.data.outputTokens == resource.data.outputTokens
+          && (isAdmin() || request.resource.data.count <= aiLimit())) ||
+        // registro dos tokens, depois da resposta
+        (request.resource.data.count == resource.data.count
+          && request.resource.data.inputTokens >= resource.data.inputTokens
+          && request.resource.data.outputTokens >= resource.data.outputTokens)
+      );
+      allow delete: if false;
     }
 
     // ── Tudo fora das coleções listadas: bloqueado ───────

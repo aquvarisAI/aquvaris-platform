@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Settings, Search, LogIn, LogOut } from 'lucide-react';
 import { UnitIntelligence, EnvironmentalRisk, AlertType, TechnicalSurvey } from './types';
-import { generateEnvironmentalDiagnostic } from './services/geminiService';
+import { aiFailureReason, generateEnvironmentalDiagnostic } from './services/geminiService';
 import { fetchLatestSurvey } from './lib/surveys';
 import { describeBasis } from './lib/unitSummary';
+import { aiScope } from './lib/aiUsage';
 import { averageScore, countRisk } from './lib/evaluation';
 import { auth, loginWithGoogle, logout, db, testFirestoreConnection } from './lib/firebase';
 import { onAuthStateChanged, User } from 'firebase/auth';
@@ -190,7 +191,7 @@ export default function App() {
       setDiagnosis({ status: 'done', unitName: target.name, basis, at: new Date().toLocaleString('pt-BR'), result });
     } catch (err) {
       console.error('[Aquvaris] Resumo com IA falhou:', err);
-      setDiagnosis({ status: 'error', unitName: target.name });
+      setDiagnosis({ status: 'error', unitName: target.name, reason: aiFailureReason(err) });
     }
   };
 
@@ -371,7 +372,7 @@ export default function App() {
 
         {activeTab === 'surveys'     && <SurveyDashboard units={units} onStartSurvey={startSurveyForUnit} refreshKey={isSurveyOpen} />}
         {activeTab === 'units'       && <CompanyDashboard units={units} onAddUnit={() => setIsAddUnitOpen(true)} onSelectUnit={(unit) => { setSelectedUnit(unit); setActiveTab('surveys'); }} />}
-        {activeTab === 'diagnostics' && <AIDashboard units={units} onStartSurvey={startSurveyForUnit} />}
+        {activeTab === 'diagnostics' && <AIDashboard units={units} onStartSurvey={startSurveyForUnit} usageScope={user && accessStatus !== 'admin' ? aiScope(tenantId, user.uid) : null} />}
         {activeTab === 'map'         && <IntelligentMap units={units} onSelectUnit={(unit) => { setSelectedUnit(unit); setActiveTab('units'); }} />}
         {activeTab === 'hydric'      && <HydricDashboard units={units} />}
         {activeTab === 'waste'       && <WasteDashboard units={units} />}

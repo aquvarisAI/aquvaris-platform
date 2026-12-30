@@ -21,6 +21,16 @@ import { riskFromScore } from "../lib/evaluation";
 
 const GEMINI_ENDPOINT = "/api/gemini";
 
+class AIError extends Error {
+  constructor(message: string, readonly limitReached: boolean) { super(message); }
+}
+
+/** Motivo para mostrar na tela, sem detalhe técnico. */
+export const aiFailureReason = (err: unknown): string =>
+  err instanceof AIError && err.limitReached
+    ? "O limite de análises deste mês foi atingido. Fale com a Aquvaris para ampliar."
+    : "A IA não respondeu agora. Tente de novo em alguns minutos.";
+
 async function callGemini<T>(payload: Record<string, unknown>): Promise<T> {
   const user = auth.currentUser;
   if (!user) throw new Error("Login necessário para usar a IA");
@@ -37,7 +47,7 @@ async function callGemini<T>(payload: Record<string, unknown>): Promise<T> {
 
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
-    throw new Error(`[Aquvaris] /api/gemini ${res.status}: ${detail?.error ?? "erro"}`);
+    throw new AIError(`[Aquvaris] /api/gemini ${res.status}: ${detail?.error ?? "erro"}`, detail?.code === "monthly_limit");
   }
   return res.json() as Promise<T>;
 }
