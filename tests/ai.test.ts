@@ -111,9 +111,15 @@ describe('uso da IA por empresa', () => {
     expect(commits).toHaveLength(2);
   });
   it('se não conseguir contar, não gasta', async () => {
-    commitStatus = 403;
+    commitStatus = 500;
     expect((await ask()).status).toBe(503);
     expect(generateContent).not.toHaveBeenCalled();
+  });
+  it('insiste em registrar os tokens quando outro pedido está gravando', async () => {
+    generateContent.mockImplementation(async () => { commitStatus = 409; setTimeout(() => { commitStatus = 200; }, 120); return { text: 'ok', usageMetadata: { promptTokenCount: 9 } }; });
+    expect((await ask()).status).toBe(200);
+    expect(commits.length).toBeGreaterThan(2);
+    expect(commitStatus).toBe(200);
   });
   it('pedido inválido não consome análise', async () => {
     await call({ kind: 'analysis', preset: 'x' }); await call({ kind: 'evidence', images: [] }); await call({ kind: 'outro' });

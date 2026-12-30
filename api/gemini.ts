@@ -125,9 +125,26 @@ function addUsage(caller: Caller, month: string, token: string, add: { count: nu
   });
 }
 
+/** Espera curta e variável, para pedidos simultâneos da mesma empresa não colidirem de novo. */
+const pause = (attempt: number) => new Promise((done) => setTimeout(done, 100 * 2 ** attempt * (0.5 + Math.random())));
+
+/** Registra os tokens depois da resposta, insistindo se outro pedido estiver gravando. */
+async function recordTokens(caller: Caller, month: string, token: string, inputTokens: number, outputTokens: number) {
+  let status: number | string = 'sem conexão';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await pause(attempt);
+    const r = await addUsage(caller, month, token, { count: 0, inputTokens, outputTokens }).catch(() => null);
+    if (r?.ok) return;
+    if (!r) break; // sem resposta não se sabe se gravou: repetir poderia contar em dobro
+    status = r.status;
+  }
+  console.error('[aquvaris/api/gemini] tokens não registrados', caller.scope, month, status);
+}
+
 /** Reserva uma análise. Devolve false quando o limite do mês acabou. */
 async function reserve(caller: Caller, month: string, token: string): Promise<boolean> {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await pause(attempt);
     if (!caller.isAdmin) {
       const [used, limit] = await Promise.all([
         readInt(`/aiUsage/${caller.scope}/months/${month}`, 'count', token, 0),
@@ -298,12 +315,8 @@ export default async function handler(req: Req, res: Res) {
     });
 
     const u = response.usageMetadata;
-    const saved = await addUsage(caller, month, token, {
-      count: 0,
-      inputTokens: u?.promptTokenCount ?? 0,
-      outputTokens: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
-    }).catch(() => null);
-    if (!saved?.ok) console.error('[aquvaris/api/gemini] tokens não registrados', caller.scope, month, saved?.status);
+    await recordTokens(caller, month, token,
+      u?.promptTokenCount ?? 0, (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0));
 
     if (body.kind === 'diagnostic') return res.status(200).json(parseDiagnostic(response.text ?? ''));
     const text = response.text?.trim();
