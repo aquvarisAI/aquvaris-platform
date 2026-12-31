@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../src/lib/firebase', () => ({ auth: {} }));
-import { calculatePredictiveScore } from '../src/services/geminiService';
+import { calculatePredictiveScore, surveyForAI } from '../src/services/geminiService';
 import { EnvironmentalRisk, type TechnicalSurvey } from '../src/types';
 
 // Mesmos nomes de campo que o formulário de vistoria grava.
@@ -30,5 +30,18 @@ describe('pontuação da vistoria', () => {
   it('todos juntos', () => {
     const s = survey(); cases.forEach(([, c]) => c(s)); s.territorial.landscapeIntegrity = 50;
     expect(calculatePredictiveScore(s).total).toBe(75);
+  });
+});
+
+describe('vistoria enviada para a IA', () => {
+  it('vai em português, sem código, foto nem identificação', () => {
+    const s = survey();
+    Object.assign(s, { id: 'abc', evidenceImages: ['foto'], hydric: { meterReading: null, observedLeaks: true, waterPressure: 'LOW' } });
+    const sent = surveyForAI(s);
+    expect(sent).toMatchObject({ 'vazamento visível': 'sim', 'pressão da água': 'baixa', 'leitura do hidrômetro': 'não informado', 'resíduos perigosos': 'não', 'nível de risco observado': 'baixo' });
+    expect(JSON.stringify(sent)).not.toMatch(/null|true|false|LOW|observedLeaks|foto|"u"|abc/);
+  });
+  it('zero medido não vira "não informado"', () => {
+    expect(surveyForAI(survey())['leitura do hidrômetro']).toBe(0);
   });
 });
