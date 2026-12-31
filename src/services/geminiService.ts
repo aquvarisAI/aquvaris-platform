@@ -233,10 +233,34 @@ export function calculatePredictiveScore(survey: TechnicalSurvey): ScoreBreakdow
 // Se a IA falhar, estas funções lançam erro. Nunca devolvem um texto pronto no
 // lugar da resposta: a tela precisa dizer que a análise não foi feita.
 
-/** Vistoria sem fotos nem identificação de quem inspecionou. */
-function surveyForAI(survey: TechnicalSurvey) {
-  const { evidenceImages, inspectorId, id, unitId, aiDiagnostic, calculatedScore, ...rest } = survey;
-  return { ...rest, observations: survey.technicalNotes ?? survey.observations ?? aiDiagnostic ?? "" };
+const RISK_PT = { LOW: "baixo", MEDIUM: "médio", HIGH: "alto", CRITICAL: "crítico" } as const;
+const PRESSURE_PT = { LOW: "baixa", NORMAL: "normal", HIGH: "alta" } as const;
+const MISSING = "não informado";
+const yesNo = (v: boolean | null | undefined) => (v == null ? MISSING : v ? "sim" : "não");
+
+/**
+ * Vistoria em palavras, sem fotos nem identificação de quem inspecionou.
+ * Vai em português para a IA não repetir nome de campo ou código na resposta.
+ */
+export function surveyForAI(s: TechnicalSurvey) {
+  return {
+    "data da vistoria": s.timestamp?.slice(0, 10) ?? MISSING,
+    "área ocupada (m²)": s.territorial?.occupiedArea ?? MISSING,
+    "integridade da paisagem (0 a 100%)": s.territorial?.landscapeIntegrity ?? MISSING,
+    "leitura do hidrômetro": s.hydric?.meterReading ?? MISSING,
+    "vazamento visível": yesNo(s.hydric?.observedLeaks),
+    "pressão da água": s.hydric?.waterPressure ? PRESSURE_PT[s.hydric.waterPressure] : MISSING,
+    "resíduos gerados (kg por dia)": s.waste?.volumeKG ?? MISSING,
+    "separação dos resíduos (0 a 100%)": s.waste?.segregationScore ?? MISSING,
+    "resíduos perigosos": yesNo(s.waste?.hazardousWaste),
+    "medição elétrica (kWh)": s.energy?.kwhReading ?? MISSING,
+    "pico de demanda (kW)": s.energy?.peakDemand ?? MISSING,
+    "rede elétrica estável": yesNo(s.energy?.mainGridStable),
+    "nível de risco observado": s.risk?.riskCategory ? RISK_PT[s.risk.riskCategory] : MISSING,
+    "inconformidade legal ou passivo ambiental": yesNo(s.risk?.environmentalLiability),
+    "detalhes do risco": s.risk?.riskDetails || MISSING,
+    "observações de quem vistoriou": s.technicalNotes || s.observations || MISSING,
+  };
 }
 
 function unitPayload(unit: UnitIntelligence, survey: TechnicalSurvey | null) {
