@@ -19,6 +19,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { TechnicalSurvey, UnitIntelligence, EnvironmentalRisk } from '../types';
 import { db, auth } from '../lib/firebase';
 import { collection, doc, writeBatch } from 'firebase/firestore';
+import { AIText } from './ui/AIText';
 import { aiFailureReason, analyzeEvidenceImages, calculatePredictiveScore } from '../services/geminiService';
 import { finalRisk } from '../lib/evaluation';
 import { measure, missingAnswers, percent, type ScoredAnswers } from '../lib/surveyAnswers';
@@ -483,7 +484,7 @@ export function SurveyForm({ unit, onClose, onSaved }: SurveyFormProps) {
                                 <p role="alert" className="text-sm text-amber-200 text-center px-6"><strong>As fotos não foram analisadas.</strong> {visionFailed} Você pode salvar a vistoria assim mesmo.</p>
                               ) : visionAnalysis ? (
                                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-emerald-100/70 leading-loose italic text-center px-6">
-                                   "{visionAnalysis}"
+                                   <AIText text={visionAnalysis} />
                                 </motion.div>
                               ) : (
                                 <div className="flex flex-col items-center gap-4 opacity-20 grayscale">

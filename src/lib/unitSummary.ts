@@ -1,4 +1,5 @@
 import type { UnitIntelligence } from '../types';
+import { compareWithTarget } from './water';
 
 // Resumo dos dados importados de uma unidade, usado como contexto da IA.
 // Só soma o que existe; o que não foi importado volta como null.
@@ -13,7 +14,7 @@ export function summarizeUnit(unit: UnitIntelligence) {
 
   const months = new Map<string, number>();
   for (const p of water) months.set(p.timestamp.slice(0, 7), (months.get(p.timestamp.slice(0, 7)) ?? 0) + p.value);
-  const withTarget = water.filter((p) => p.expected !== undefined);
+  const target = compareWithTarget(water);
   const dates = (xs: { timestamp: string }[]) => xs.map((x) => x.timestamp).sort();
 
   // Material e unidade de medida juntos, para nunca somar kg com m³.
@@ -33,10 +34,10 @@ export function summarizeUnit(unit: UnitIntelligence) {
       unidade: lastSource(unit, 'agua')?.originalUnit ?? 'não informada',
       total: round(water.reduce((a, p) => a + p.value, 0)),
       ultimos_12_meses: [...months].sort(([a], [b]) => a.localeCompare(b)).slice(-12).map(([mes, v]) => ({ mes, consumo: round(v) })),
-      comparacao_com_meta: withTarget.length === 0 ? null : {
-        registros_com_meta: withTarget.length,
-        consumo: round(withTarget.reduce((a, p) => a + p.value, 0)),
-        meta: round(withTarget.reduce((a, p) => a + (p.expected ?? 0), 0)),
+      comparacao_com_meta: target && {
+        registros_com_meta: target.records,
+        consumo: round(target.consumption),
+        meta: round(target.target),
       },
     },
     waste: waste.length === 0 ? null : {

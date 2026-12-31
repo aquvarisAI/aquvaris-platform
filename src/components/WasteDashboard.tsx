@@ -26,16 +26,25 @@ function totals(records: WasteRecord[]) {
   return [...m.values()].sort((a, b) => b.total - a.total);
 }
 
-export function WasteDashboard({ units }: WasteDashboardProps) {
+/**
+ * A janela de importação fica fora do conteúdo: quando os dados chegam, o conteúdo
+ * troca de tela vazia para painel, e a janela precisa continuar aberta com a confirmação.
+ */
+export function WasteDashboard(props: WasteDashboardProps) {
+  const [importUnitId, setImportUnitId] = useState<string | null>(null);
+  return (
+    <>
+      <WasteContent {...props} onImport={setImportUnitId} />
+      {importUnitId && <ImportWaste units={props.units} initialUnitId={importUnitId} onClose={() => setImportUnitId(null)} />}
+    </>
+  );
+}
+
+function WasteContent({ units, onImport }: WasteDashboardProps & { onImport: (unitId: string) => void }) {
   const [pickedId, setPickedId] = useState<string | undefined>(units[0]?.id);
-  const [importOpen, setImportOpen] = useState(false);
   const unit = units.find(u => u.id === pickedId) ?? units[0];
   const records = unit?.wasteHistory ?? [];
   const rows = useMemo(() => totals(records), [records]);
-
-  const importModal = importOpen && (
-    <ImportWaste units={units} initialUnitId={unit?.id} onClose={() => setImportOpen(false)} />
-  );
 
   if (!unit) {
     return (
@@ -58,7 +67,7 @@ export function WasteDashboard({ units }: WasteDashboardProps) {
   );
 
   const importButton = (
-    <button onClick={() => setImportOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20">
+    <button onClick={() => onImport(unit.id)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20">
       <FileSpreadsheet size={14} aria-hidden="true" /> Importar planilha
     </button>
   );
@@ -72,11 +81,10 @@ export function WasteDashboard({ units }: WasteDashboardProps) {
             Importe a planilha que a equipe já usa (.xlsx ou .csv) com data, material e quantidade. Destino e número do MTR ou CDF são opcionais, mas viram evidência.
           </p>
           {selector && <div className="flex justify-center">{selector}</div>}
-          <button onClick={() => setImportOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 font-semibold text-[#04140D] hover:bg-emerald-400">
+          <button onClick={() => onImport(unit.id)} className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 font-semibold text-[#04140D] hover:bg-emerald-400">
             <FileSpreadsheet size={18} aria-hidden="true" /> Importar planilha
           </button>
         </div>
-        {importModal}
       </div>
     );
   }
@@ -201,7 +209,6 @@ export function WasteDashboard({ units }: WasteDashboardProps) {
         </div>
         {records.length > 100 && <p className="text-[10px] text-slate-500">Mostrando os 100 mais recentes.</p>}
       </GlassCard>
-      {importModal}
     </div>
   );
 }

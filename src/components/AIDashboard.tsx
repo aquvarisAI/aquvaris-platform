@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles, BrainCircuit, Loader2, ChevronRight, AlertTriangle, CheckCircle2, Activity, Droplets, Trash2, Shield } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GlassCard } from './ui/GlassCard';
+import { AIText } from './ui/AIText';
 import { UnitIntelligence, EnvironmentalRisk } from '../types';
 import { cn } from '../lib/utils';
 import { evaluationOf, NOT_EVALUATED, riskOf } from '../lib/evaluation';
@@ -185,8 +186,8 @@ export function AIDashboard({ units, onStartSurvey, usageScope }: AIDashboardPro
                     </div>
                   </div>
                   <div className="prose prose-invert prose-sm max-w-none">
-                    <div className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
-                      {response}
+                    <div className="text-sm text-slate-300 leading-relaxed">
+                      <AIText text={response} />
                     </div>
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-white/5">

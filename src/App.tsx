@@ -374,7 +374,7 @@ export default function App() {
         {activeTab === 'units'       && <CompanyDashboard units={units} onAddUnit={() => setIsAddUnitOpen(true)} onSelectUnit={(unit) => { setSelectedUnit(unit); setActiveTab('surveys'); }} />}
         {activeTab === 'diagnostics' && <AIDashboard units={units} onStartSurvey={startSurveyForUnit} usageScope={user && accessStatus !== 'admin' ? aiScope(tenantId, user.uid) : null} />}
         {activeTab === 'map'         && <IntelligentMap units={units} onSelectUnit={(unit) => { setSelectedUnit(unit); setActiveTab('units'); }} />}
-        {activeTab === 'hydric'      && <HydricDashboard units={units} />}
+        {activeTab === 'hydric'      && <HydricDashboard units={units} refreshKey={isSurveyOpen} />}
         {activeTab === 'waste'       && <WasteDashboard units={units} />}
         {activeTab === 'risks'       && <RiskDashboard units={units} onStartSurvey={startSurveyForUnit} showExamples={accessStatus === 'admin'} />}
         {activeTab === 'reports' && accessStatus === 'admin' && <ReportsDashboard units={units} />}
